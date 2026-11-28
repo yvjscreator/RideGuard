@@ -13,13 +13,26 @@ class UberOfferParser : OfferParser {
     override val packageNames = setOf("com.ubercab.driver")
 
     override fun parse(rawText: String): RawOffer? {
-        val pickup = OfferTextFields.leg(rawText, listOf("A", "Recogida", "Retiro")) ?: return null
-        val trip = OfferTextFields.leg(rawText, listOf("Viaje", "Trayecto")) ?: return null
+        val text = rawText.replace('\u00A0', ' ').replace('\u202F', ' ')
+        val rate = displayedRate(text)
+        val labeledPickup = OfferTextFields.leg(text, listOf("A", "Recogida", "Retiro"))
+        val labeledTrip = OfferTextFields.leg(text, listOf("Viaje", "Trayecto"))
+        val labeledLegs = if (labeledPickup != null && labeledTrip != null) {
+            labeledPickup to labeledTrip
+        } else {
+            null
+        }
+        val (pickup, trip) = labeledLegs ?: run {
+            // New cards present pickup and trip in order without announcing their labels.
+            if (rate == null) return null
+            val legs = OfferTextFields.legsInOrder(text)
+            if (legs.size != 2) return null
+            legs[0] to legs[1]
+        }
         val totalKm = pickup.km + trip.km
         if (totalKm <= 0.0) return null
-        val rate = displayedRate(rawText)
-        val fare = if (rate != null) OfferTextFields.fareClosestTo(rawText, rate * totalKm)
-            else OfferTextFields.fareArs(rawText)
+        val fare = if (rate != null) OfferTextFields.fareClosestTo(text, rate * totalKm)
+            else OfferTextFields.fareArs(text)
         if (fare == null) return null
         rate?.let {
             val calculatedRate = fare / totalKm
@@ -34,7 +47,11 @@ class UberOfferParser : OfferParser {
             tripMinutes = trip.minutes,
             tripKm = trip.km,
             sourceText = rawText,
-            destination = DestinationTextFields.afterLabeledTrip(rawText),
+            destination = if (labeledLegs != null) {
+                DestinationTextFields.afterLabeledTrip(text)
+            } else {
+                DestinationTextFields.afterSecondLeg(text)
+            },
         )
     }
 

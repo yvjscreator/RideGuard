@@ -6,6 +6,32 @@ import org.junit.Test
 
 class UberOfferParserTest {
     @Test
+    fun `parses an exclusive offer with unlabeled legs and nonbreaking spaces`() {
+        val offer = UberOfferParser().parse(
+            "Aceptar\nARS12,450\nARS1,500/km est.\nExclusivo\nARS2,000.00\n" +
+                "3 min (0.6\u00A0km)\nCalle de Prueba 42, CABA - Recoleta\n" +
+                "17\u202Fmin (7.7\u00A0km)\nAvenida de Ejemplo 123, CABA - Palermo",
+        )!!
+
+        assertEquals(12_450.0, offer.fareArs, 0.001)
+        assertEquals(3, offer.pickupMinutes)
+        assertEquals(0.6, offer.pickupKm, 0.001)
+        assertEquals(17, offer.tripMinutes)
+        assertEquals(7.7, offer.tripKm, 0.001)
+        assertEquals("Palermo", offer.destination?.zone)
+    }
+
+    @Test
+    fun `does not infer unlabeled legs without a consistent rate`() {
+        val parser = UberOfferParser()
+        val legs = "A 3 min (0.6 km)\n17 min (7.7 km)"
+
+        assertEquals(null, parser.parse("ARS12,450\n$legs"))
+        assertEquals(null, parser.parse("ARS12,450\nARS850/km est.\n$legs"))
+        assertNotNull(parser.parse("ARS12,450\nARS1,500/km est.\n$legs"))
+    }
+
+    @Test
     fun `parses observed Buenos Aires offer`() {
         val offer = UberOfferParser().parse(
             """
