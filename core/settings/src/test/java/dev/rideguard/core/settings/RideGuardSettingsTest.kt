@@ -9,6 +9,14 @@ import org.junit.Test
 
 class RideGuardSettingsTest {
     @Test
+    fun cardSizesRoundTripAndPreserveLegacyDefault() {
+        assertEquals(CardSize.STANDARD, RideGuardSettings().cardSize)
+        assertEquals(CardSize.STANDARD, CardSize.fromStored(null))
+        assertEquals(CardSize.STANDARD, CardSize.fromStored("unknown"))
+        CardSize.entries.forEach { assertEquals(it, CardSize.fromStored(it.name)) }
+    }
+
+    @Test
     fun alwaysOnUsesCalendarDayAndPreservesDisabledSchedule() {
         val settings = RideGuardSettings(alwaysOn = true)
         val wednesday = LocalDateTime.of(2026, 12, 16, 23, 59)

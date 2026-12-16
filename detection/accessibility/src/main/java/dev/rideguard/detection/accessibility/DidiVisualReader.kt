@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
 @RequiresApi(30)
 internal class DidiVisualReader(
     private val service: AccessibilityService,
-    private val overlayBounds: () -> Rect?,
+    private val overlayBounds: () -> List<Rect>,
     private val enabled: () -> Boolean,
     private val onResult: (RawOffer?) -> Unit,
 ) : Closeable {
@@ -77,7 +77,7 @@ internal class DidiVisualReader(
             return
         }
         // Before Android 14 the screenshot also contains our own fares and duration.
-        val exclude = if (Build.VERSION.SDK_INT < 34) overlayBounds() else null
+        val exclude = if (Build.VERSION.SDK_INT < 34) overlayBounds() else emptyList()
         busy = true
         val callback = object : AccessibilityService.TakeScreenshotCallback {
             override fun onFailure(errorCode: Int) = failed("capture $errorCode")
@@ -113,14 +113,14 @@ internal class DidiVisualReader(
         }.onFailure { failed("permission") }
     }
 
-    private fun downsample(source: Bitmap, exclude: Rect?, panel: Rect?): Bitmap {
+    private fun downsample(source: Bitmap, exclude: List<Rect>, panel: Rect?): Bitmap {
         // Android 14+ supplies just the requested window. Older devices need a local crop.
         if (panel != null && Build.VERSION.SDK_INT < 34) {
             val area = Rect(panel)
             require(area.intersect(0, 0, source.width, source.height))
             val cropped = Bitmap.createBitmap(source, area.left, area.top, area.width(), area.height())
             try {
-                val mask = exclude?.let { Rect(it).apply { offset(-area.left, -area.top) } }
+                val mask = exclude.map { Rect(it).apply { offset(-area.left, -area.top) } }
                 return downsample(cropped, mask, null)
             } finally {
                 if (cropped !== source) cropped.recycle()
@@ -130,12 +130,16 @@ internal class DidiVisualReader(
         val scaled = Bitmap.createScaledBitmap(source, (source.width * scale).toInt(),
             (source.height * scale).toInt(), true)
         return try {
-            requireNotNull(scaled.copy(Bitmap.Config.ARGB_8888, exclude != null)).also { image ->
-                if (exclude != null) {
+            requireNotNull(scaled.copy(Bitmap.Config.ARGB_8888, exclude.isNotEmpty())).also { image ->
+                if (exclude.isNotEmpty()) {
                     val canvas = Canvas(image)
                     canvas.scale(scale, scale)
-                    canvas.clipRect(exclude)
-                    canvas.drawColor(Color.BLACK)
+                    for (rect in exclude) {
+                        canvas.save()
+                        canvas.clipRect(rect)
+                        canvas.drawColor(Color.BLACK)
+                        canvas.restore()
+                    }
                 }
             }
         } finally {

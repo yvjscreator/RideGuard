@@ -1,6 +1,6 @@
 package dev.rideguard.overlay
 
-import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Handler
@@ -13,30 +13,33 @@ import android.widget.Toast
 import dev.rideguard.core.model.DestinationAlert
 import dev.rideguard.core.model.OfferEvaluation
 import dev.rideguard.core.settings.RateUnitStyle
+import dev.rideguard.core.settings.CardSize
+import dev.rideguard.core.model.RidePlatform
 
 class OfferOverlayController(
-    private val service: AccessibilityService,
+    private val service: Context,
+    private val windowManager: WindowManager = service.getSystemService(WindowManager::class.java),
 ) {
-    private val windowManager = service.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
-    private var overlay: View? = null
-    private var quickButton: ImageButton? = null
-    private var quickZone: String? = null
-    private var hideGeneration = 0
+    private class Entry(val panel: View, val zone: String?) {
+        var button: ImageButton? = null
+    }
 
-    fun isShowing(): Boolean = overlay != null
+    private val cards = linkedMapOf<RidePlatform, Entry>()
 
-    fun screenBounds(): Rect? = overlay?.let { panel ->
+    fun isShowing(platform: RidePlatform) = platform in cards
+
+    fun screenBounds(): List<Rect> = cards.values.map { entry ->
+        val panel = entry.panel
         val position = IntArray(2)
         panel.getLocationOnScreen(position)
         Rect(position[0], position[1], position[0] + panel.width, position[1] + panel.height)
     }
 
-    fun show(evaluation: OfferEvaluation, destinationAlert: DestinationAlert?, quickAddZone: String? = null,
-        rateUnitStyle: RateUnitStyle = RateUnitStyle.ICONS,
-        onQuickAdd: (String) -> Unit = {}) {
-        hide()
-        val panel = OfferCard(service).create(evaluation, rateUnitStyle, destinationAlert, quickAddZone != null)
+    fun show(evaluation: OfferEvaluation, destinationAlert: DestinationAlert?, quickAddZone: String?,
+        rateUnitStyle: RateUnitStyle, size: CardSize, onQuickAdd: (String) -> Unit) {
+        val platform = evaluation.offer.platform
+        val panel = OfferCard(service, size).create(evaluation, rateUnitStyle, destinationAlert, quickAddZone != null)
         val maxPanelWidth = service.resources.displayMetrics.widthPixels - dp(32)
         panel.measure(
             View.MeasureSpec.makeMeasureSpec(maxPanelWidth, View.MeasureSpec.AT_MOST),
@@ -56,10 +59,11 @@ class OfferOverlayController(
             y = dp(90)
         }
 
+        val entry = Entry(panel, quickAddZone)
         windowManager.addView(panel, params)
-        overlay = panel
+        cards.put(platform, entry)?.let(::remove)
+        arrange(platform)
         if (quickAddZone != null) {
-            quickZone = quickAddZone
             val tabs = OfferTabs(service, destinationAlert != null)
             val button = tabs.action().apply {
                 contentDescription = "Restringir zona de destino, $quickAddZone"
@@ -83,41 +87,70 @@ class OfferOverlayController(
                 x = dp(16)
                 y = dp(90)
             }
-            panel.post {
-                if (overlay === panel) {
-                    buttonParams.x += panel.width - tabs.size
-                    buttonParams.y += (panel.height - 2 * tabs.size - tabs.gap) / 2 + tabs.size + tabs.gap
-                    runCatching { windowManager.addView(button, buttonParams) }
-                        .onSuccess { quickButton = button }
-                }
-            }
+            buttonParams.x = params.x + panel.measuredWidth - tabs.size
+            buttonParams.y = (panel.layoutParams as WindowManager.LayoutParams).y + (panel.measuredHeight + tabs.gap) / 2
+            runCatching { windowManager.addView(button, buttonParams) }
+                .onSuccess { entry.button = button }
         }
-        val generation = ++hideGeneration
-        handler.postDelayed({
-            if (generation == hideGeneration) hide()
-        }, DISPLAY_DURATION_MS)
+        handler.postAtTime({
+            if (cards[platform] === entry) hide(platform)
+        }, entry, android.os.SystemClock.uptimeMillis() + DISPLAY_DURATION_MS)
     }
 
-    fun hide() {
-        hideGeneration++
-        quickButton?.let { runCatching { windowManager.removeView(it) } }
-        quickButton = null
-        quickZone = null
-        overlay?.let { view ->
-            runCatching { windowManager.removeView(view) }
+    // Preserve the positions of existing offers. Only retire an older card if
+    // there is no space left for the incoming one, even at the highest position.
+    private fun arrange(incoming: RidePlatform? = null) {
+        val gap = dp(8)
+        val bottom = service.resources.displayMetrics.heightPixels - dp(48)
+        fun height() = cards.values.sumOf { it.panel.measuredHeight + gap } - gap
+        while (cards.size > 1 && height() > bottom - dp(32)) {
+            val oldest = cards.keys.first { it != incoming }
+            remove(cards.remove(oldest)!!)
         }
-        overlay = null
+        var top = (bottom - height()).coerceIn(dp(32), dp(90))
+        for (entry in cards.values) {
+            val panel = entry.panel
+            val params = panel.layoutParams as WindowManager.LayoutParams
+            val delta = top - params.y
+            if (delta != 0) {
+                params.y = top
+                windowManager.updateViewLayout(panel, params)
+                entry.button?.let { button ->
+                    val action = button.layoutParams as WindowManager.LayoutParams
+                    action.y += delta
+                    windowManager.updateViewLayout(button, action)
+                }
+            }
+            top += panel.measuredHeight + gap
+        }
+    }
+
+    private fun remove(entry: Entry) {
+        handler.removeCallbacksAndMessages(entry)
+        entry.button?.let { runCatching { windowManager.removeView(it) } }
+        runCatching { windowManager.removeView(entry.panel) }
+    }
+
+    fun hide(platform: RidePlatform) {
+        remove(cards.remove(platform) ?: return)
+        arrange()
+    }
+
+    fun hideAll() {
+        cards.values.forEach(::remove)
+        cards.clear()
     }
 
     fun resolveQuickAdd(zone: String, saved: Boolean) {
-        if (quickZone != zone) return
-        quickButton?.apply {
+        val buttons = cards.values.filter { it.zone == zone }.mapNotNull { it.button }
+        if (buttons.isEmpty()) return
+        Toast.makeText(service, if (saved) "Zona restringida · $zone" else
+            "No se pudo restringir $zone. Volvé a intentarlo.", Toast.LENGTH_SHORT).show()
+        for (button in buttons) with(button) {
             alpha = 1f
             if (saved) setImageResource(R.drawable.ic_zone_saved)
             contentDescription = if (saved) "Zona restringida, $zone" else "Volver a restringir $zone"
             tooltipText = contentDescription
-            Toast.makeText(service, if (saved) "Zona restringida · $zone" else
-                "No se pudo restringir $zone. Volvé a intentarlo.", Toast.LENGTH_SHORT).show()
             isEnabled = !saved
         }
     }

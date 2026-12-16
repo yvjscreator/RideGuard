@@ -19,6 +19,7 @@ import dev.rideguard.core.model.DriverGoals
 import dev.rideguard.core.model.DestinationAlerts
 import dev.rideguard.core.model.OfferTextFields
 import dev.rideguard.core.model.RawOffer
+import dev.rideguard.core.model.RidePlatform
 import dev.rideguard.core.settings.RideGuardSettings
 import dev.rideguard.core.settings.RideGuardSettingsStore
 import dev.rideguard.overlay.OfferOverlayController
@@ -30,18 +31,23 @@ class OfferAccessibilityService : AccessibilityService() {
     private lateinit var overlay: OfferOverlayController
     private lateinit var currentSettings: RideGuardSettings
     private var visualReader: DidiVisualReader? = null
-    private var visualOffer = false
+    private class Tracking(
+        val signature: String,
+        val shownAt: Long,
+        var window: String?,
+        var visual: Boolean,
+        var misses: Int = 0,
+    )
+
+    private val offers = mutableMapOf<RidePlatform, Tracking>()
+    private val visualOffer get() = offers[RidePlatform.DIDI]?.visual == true
     private val eventHandler = Handler(Looper.getMainLooper())
     private val pendingPackages = mutableSetOf<String>()
     private var scanScheduled = false
     private var receiverRegistered = false
-    private var lastSignature: String? = null
-    private var lastShownAtMs: Long = 0L
     private var lastScanAtMs: Long = 0L
     private var lastDiagnosticAtMs: Long = 0L
-    private var watchedPackageName: String? = null
     private var windowWatchScheduled = false
-    private var missingWindowChecks = 0
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == QuickAvoidZoneBroadcast.RESULT_ACTION) {
@@ -54,8 +60,7 @@ class OfferAccessibilityService : AccessibilityService() {
             intent?.let(DetectorSettingsBroadcast::read)?.let {
                 currentSettings = it
                 configureVisualReader()
-                lastSignature = null
-                if (it.goalsFor(LocalDateTime.now()) == null) hideCurrentOffer()
+                if (it.goalsFor(LocalDateTime.now()) == null) hideAllOffers()
             }
         }
     }
@@ -83,16 +88,16 @@ class OfferAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 30) return
         visualReader?.close()
         visualReader = null
-        if (visualOffer) hideCurrentOffer()
+        if (visualOffer) hideOffer(RidePlatform.DIDI)
         if (!currentSettings.didiOcr) return
         visualReader = DidiVisualReader(this,
             overlayBounds = overlay::screenBounds,
-            enabled = { currentSettings.goalsFor(LocalDateTime.now()) != null && (visualOffer || !overlay.isShowing()) },
+            enabled = { currentSettings.goalsFor(LocalDateTime.now()) != null && (visualOffer || !overlay.isShowing(RidePlatform.DIDI)) },
             onResult = { offer ->
                 val goals = currentSettings.goalsFor(LocalDateTime.now())
                 if (offer != null && goals != null) {
                     showOffer(offer, goals, fromOcr = true)
-                } else if (visualOffer) hideCurrentOffer()
+                } else if (visualOffer) hideOffer(RidePlatform.DIDI)
             },
         ).also { it.start() }
     }
@@ -102,7 +107,7 @@ class OfferAccessibilityService : AccessibilityService() {
         val parser = registry.forPackage(packageName) ?: return
         val goals = currentSettings.goalsFor(LocalDateTime.now())
         if (goals == null) {
-            hideCurrentOffer()
+            hideAllOffers()
             return
         }
         if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
@@ -129,11 +134,12 @@ class OfferAccessibilityService : AccessibilityService() {
         pendingPackages.clear()
         lastScanAtMs = SystemClock.elapsedRealtime()
         val goals = currentSettings.goalsFor(LocalDateTime.now()) ?: run {
-            hideCurrentOffer()
+            hideAllOffers()
             return
         }
 
-        var watchedWindowActive = false
+        val active = mutableSetOf<String>()
+        val matched = mutableSetOf<String>()
         val visited = mutableSetOf<String>()
         val visibleWindows = windows
         for (window in visibleWindows.take(MAX_WINDOWS_TO_INSPECT)) {
@@ -144,20 +150,24 @@ class OfferAccessibilityService : AccessibilityService() {
                 continue
             }
             visited.add(name)
-            if (name == watchedPackageName && window.isActive) watchedWindowActive = true
-            if (tryShowWindow(root, name, goals)) return
+            if (window.isActive) active.add(name)
+            if (name in matched) recycleRoot(root)
+            else if (tryShowWindow(root, name, goals)) matched.add(name)
         }
         // Some Android builds expose the active root but return no interactive windows.
         if (visited.size < packages.size) {
             rootInActiveWindow?.let { root ->
                 val name = root.packageName?.toString()
                 if (name != null && name in packages && name !in visited) {
-                    if (name == watchedPackageName) watchedWindowActive = true
-                    if (tryShowWindow(root, name, goals)) return
+                    active.add(name)
+                    if (tryShowWindow(root, name, goals)) matched.add(name)
                 } else recycleRoot(root)
             }
         }
-        if (watchedWindowActive) hideCurrentOffer()
+        for (name in active - matched) {
+            val platform = registry.forPackage(name)?.platform ?: continue
+            if (offers[platform]?.window == name) hideOffer(platform)
+        }
     }
 
     private fun tryShowWindow(root: AccessibilityNodeInfo, name: String, goals: DriverGoals): Boolean {
@@ -185,10 +195,13 @@ class OfferAccessibilityService : AccessibilityService() {
             offer.destination?.street,
         ).joinToString("|")
         val now = SystemClock.elapsedRealtime()
-        if (signature == lastSignature && now - lastShownAtMs < DUPLICATE_WINDOW_MS) {
-            if (windowPackageName != null && overlay.isShowing()) {
-                visualOffer = false
-                startWindowWatch(windowPackageName)
+        val previous = offers[offer.platform]
+        if (previous?.signature == signature && now - previous.shownAt < DUPLICATE_WINDOW_MS) {
+            if (windowPackageName != null && overlay.isShowing(offer.platform)) {
+                previous.visual = false
+                previous.window = windowPackageName
+                previous.misses = 0
+                scheduleWindowWatch()
             }
             return
         }
@@ -205,18 +218,15 @@ class OfferAccessibilityService : AccessibilityService() {
         val quickZone = offer.destination?.takeIf { it.zoneConfirmed }?.zone
             ?.takeIf { !DestinationAlerts.isZoneAvoided(it, currentSettings.avoidedZones) }
         val result = runCatching {
-            overlay.show(evaluation, alert, quickZone, currentSettings.rateUnitStyle) { zone ->
+            overlay.show(evaluation, alert, quickZone, currentSettings.rateUnitStyle, currentSettings.cardSize) { zone ->
                 sendBroadcast(QuickAvoidZoneBroadcast.request(this, zone))
             }
         }
         if (result.isSuccess) {
-            visualOffer = fromOcr
-            lastSignature = signature
-            lastShownAtMs = now
-            watchedPackageName = null
-            if (windowPackageName != null) startWindowWatch(windowPackageName)
+            offers[offer.platform] = Tracking(signature, now, windowPackageName, fromOcr)
+            if (windowPackageName != null) scheduleWindowWatch()
         } else {
-            hideCurrentOffer()
+            hideOffer(offer.platform)
         }
         if (isDebugBuild) {
             if (result.isSuccess) Log.d(LOG_TAG, "shown platform=${offer.platform} source=${if (fromOcr) "ocr" else if (windowPackageName == null) "notification" else "window"}")
@@ -224,50 +234,46 @@ class OfferAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun startWindowWatch(packageName: String) {
-        watchedPackageName = packageName
-        missingWindowChecks = 0
-        scheduleWindowWatch()
-    }
-
     private fun scheduleWindowWatch() {
         if (windowWatchScheduled) return
         windowWatchScheduled = true
         eventHandler.postDelayed({
             windowWatchScheduled = false
-            val packageName = watchedPackageName ?: return@postDelayed
-            if (!overlay.isShowing()) {
-                watchedPackageName = null
-                return@postDelayed
+            val watching = offers.filter { (platform, state) ->
+                state.window != null && overlay.isShowing(platform)
             }
-            if (hasVisibleOffer(packageName)) {
-                missingWindowChecks = 0
-            } else if (++missingWindowChecks >= MISSING_WINDOW_LIMIT) {
-                hideCurrentOffer()
-                return@postDelayed
+            if (watching.isEmpty()) return@postDelayed
+            val pending = watching.values.mapNotNull { it.window }.toMutableSet()
+            val visible = mutableSetOf<String>()
+            // A different app may temporarily cover a still-active request.
+            // Leave hidden cards to their own timeout, and check visible windows once.
+            for (window in windows.take(MAX_WINDOWS_TO_INSPECT)) {
+                val root = window.root ?: continue
+                val name = root.packageName?.toString()
+                if (name != null && name in pending) {
+                    visible.add(name)
+                    val text = runCatching { AccessibilityTextReader.read(root) }.getOrNull()
+                    if (text != null && registry.forPackage(name)?.parse(text) != null) pending.remove(name)
+                }
+                recycleRoot(root)
+            }
+            for ((platform, state) in watching) {
+                val name = state.window ?: continue
+                if (name !in pending || name !in visible) state.misses = 0
+                else if (++state.misses >= MISSING_WINDOW_LIMIT) hideOffer(platform)
             }
             scheduleWindowWatch()
         }, WINDOW_WATCH_INTERVAL_MS)
     }
 
-    private fun hasVisibleOffer(packageName: String): Boolean {
-        val parser = registry.forPackage(packageName) ?: return false
-        for (window in windows.take(MAX_WINDOWS_TO_INSPECT)) {
-            val root = window.root ?: continue
-            val isPlatformWindow = root.packageName?.toString() == packageName
-            val text = if (isPlatformWindow) runCatching { AccessibilityTextReader.read(root) }.getOrNull() else null
-            recycleRoot(root)
-            if (text != null && parser.parse(text) != null) return true
-        }
-        return false
+    private fun hideOffer(platform: RidePlatform) {
+        offers.remove(platform)
+        overlay.hide(platform)
     }
 
-    private fun hideCurrentOffer() {
-        visualOffer = false
-        lastSignature = null
-        watchedPackageName = null
-        missingWindowChecks = 0
-        if (::overlay.isInitialized) overlay.hide()
+    private fun hideAllOffers() {
+        offers.clear()
+        if (::overlay.isInitialized) overlay.hideAll()
     }
 
     private fun debugRejected(source: String, text: String?) {
@@ -296,13 +302,13 @@ class OfferAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        hideCurrentOffer()
+        hideAllOffers()
     }
 
     override fun onDestroy() {
         visualReader?.close()
         eventHandler.removeCallbacksAndMessages(null)
-        hideCurrentOffer()
+        hideAllOffers()
         if (receiverRegistered) runCatching { unregisterReceiver(settingsReceiver) }
         super.onDestroy()
     }

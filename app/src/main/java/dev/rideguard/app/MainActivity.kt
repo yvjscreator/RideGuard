@@ -73,6 +73,7 @@ import dev.rideguard.core.model.WeeklySchedule
 import dev.rideguard.core.settings.RideGuardSettings
 import dev.rideguard.core.settings.RideGuardSettingsStore
 import dev.rideguard.core.settings.RateUnitStyle
+import dev.rideguard.core.settings.CardSize
 import dev.rideguard.detection.accessibility.DetectorSettingsBroadcast
 import java.text.NumberFormat
 import java.time.DayOfWeek
@@ -143,6 +144,7 @@ private fun SettingsScreen(
     var streetDraft by rememberSaveable { mutableStateOf("") }
     var streetZoneDraft by rememberSaveable { mutableStateOf("") }
     var schedule by remember { mutableStateOf(initial.schedule) }
+    var cardSize by rememberSaveable { mutableStateOf(initial.cardSize) }
     var rateUnitStyle by rememberSaveable { mutableStateOf(initial.rateUnitStyle) }
     var alwaysOn by rememberSaveable { mutableStateOf(initial.alwaysOn) }
     var didiOcr by rememberSaveable { mutableStateOf(initial.didiOcr) }
@@ -181,7 +183,7 @@ private fun SettingsScreen(
         busyKm != initial.busyDaysGoals.minimumArsPerKm.plain() ||
         usualHours != initial.usualWorkHours.plain() || schedule != initial.schedule ||
         avoidedZones != initial.avoidedZones || avoidedStreets != initial.avoidedStreets ||
-        rateUnitStyle != initial.rateUnitStyle || alwaysOn != initial.alwaysOn ||
+        cardSize != initial.cardSize || rateUnitStyle != initial.rateUnitStyle || alwaysOn != initial.alwaysOn ||
         didiOcr != initial.didiOcr || dropoff != initial.dropoffSeconds.toString() ||
         cash != initial.cashSeconds.toString()
 
@@ -223,7 +225,7 @@ private fun SettingsScreen(
             regularGoals = DriverGoals(regularHour, regularDistance),
             busyDaysGoals = DriverGoals(busyHour, busyDistance),
             usualWorkHours = hours, schedule = schedule, alwaysOn = alwaysOn,
-            avoidedZones = zones, avoidedStreets = streets, rateUnitStyle = rateUnitStyle,
+            avoidedZones = zones, avoidedStreets = streets, cardSize = cardSize, rateUnitStyle = rateUnitStyle,
             didiOcr = didiOcr, dropoffSeconds = dropoffSeconds, cashSeconds = cashSeconds,
         )
         if (!onSave(settings)) return notifyUser("No se pudo guardar. Inténtalo de nuevo.")
@@ -276,7 +278,7 @@ private fun SettingsScreen(
             ) {
             if (selectedTab == 0) {
             ServiceCard(accessibilityEnabled, activeNow, onOpenAccessibility, onOpenAppInfo, onOpenBackgroundSettings)
-            StyleCard(rateUnitStyle) { rateUnitStyle = it }
+            StyleCard(rateUnitStyle, cardSize, { rateUnitStyle = it }, { cardSize = it })
             }
 
             if (selectedTab == 1) {
@@ -470,44 +472,77 @@ private fun SettingsScreen(
 }
 
 @Composable
-private fun StyleCard(style: RateUnitStyle, onSelect: (RateUnitStyle) -> Unit) {
-    val example = remember {
-        OfferCalculator.evaluate(
+private fun StyleCard(
+    style: RateUnitStyle, size: CardSize,
+    onSelect: (RateUnitStyle) -> Unit, onSize: (CardSize) -> Unit,
+) {
+    var compare by rememberSaveable { mutableStateOf(false) }
+    val examples = remember {
+        val goals = DriverGoals(15000.0, 800.0)
+        listOf(
             RawOffer(RidePlatform.CABIFY, 6000.0, 4, 1.0, 14, 7.0, "Pago en efectivo"),
-            DriverGoals(15000.0, 800.0),
-        )
+            RawOffer(RidePlatform.UBER, 9300.0, 3, 0.7, 26, 6.2, ""),
+        ).map { OfferCalculator.evaluate(it, goals) }
     }
     val colors = MaterialTheme.colorScheme
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Estilo de la tarjeta", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Vista previa · Viaje de ejemplo", style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant)
-            key(style) {
-                AndroidView(
-                    factory = { context -> OfferCard(context).create(example, style, hasZoneAction = true, preview = true) },
-                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp),
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(RateUnitStyle.ICONS, RateUnitStyle.TEXT).forEach { option ->
-                    val selected = style == option
-                    val title = if (option == RateUnitStyle.ICONS) "Iconos" else "Texto /h, /km"
-                    FilterChip(
-                        modifier = Modifier.weight(1f),
-                        selected = selected,
-                        onClick = { onSelect(option) },
-                        label = {
-                            Text(if (selected) "✓  $title" else title, fontWeight = FontWeight.SemiBold)
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.background, labelColor = colors.onBackground,
-                            selectedContainerColor = colors.primary, selectedLabelColor = colors.onPrimary,
-                        ),
-                        border = BorderStroke(1.dp, if (selected) colors.primary else colors.onSurfaceVariant),
-                    )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Vista previa", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant)
+                TextButton(onClick = { compare = !compare }) {
+                    Text(if (compare) "Ver una tarjeta" else "Ver dos tarjetas")
                 }
             }
+            Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                examples.take(if (compare) 2 else 1).forEach { example ->
+                    key(example.offer.platform, style, size) {
+                        AndroidView(factory = { context ->
+                            OfferCard(context, size).create(example, style, hasZoneAction = true, preview = true)
+                        })
+                    }
+                }
+            }
+            Text("Tamaño de la tarjeta", fontWeight = FontWeight.SemiBold)
+            CardOptions(CardSize.entries, size, onSize) {
+                when (it) {
+                    CardSize.STANDARD -> "Normal"
+                    CardSize.LARGE -> "Grande"
+                    CardSize.WIDE -> "Amplia"
+                }
+            }
+            Text("Se adapta a la letra de Android. Si coinciden ofertas, se muestra una tarjeta por app.",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text("Unidades", fontWeight = FontWeight.SemiBold)
+            CardOptions(listOf(RateUnitStyle.ICONS, RateUnitStyle.TEXT), style, onSelect) {
+                if (it == RateUnitStyle.ICONS) "Iconos" else "Texto /h, /km"
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> CardOptions(options: List<T>, value: T, onSelect: (T) -> Unit, label: (T) -> String) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { option ->
+            val selected = value == option
+            val title = label(option)
+            FilterChip(
+                modifier = Modifier.weight(1f),
+                selected = selected,
+                onClick = { onSelect(option) },
+                label = {
+                    Text(if (selected) "✓  $title" else title, fontWeight = FontWeight.SemiBold)
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = colors.background, labelColor = colors.onBackground,
+                    selectedContainerColor = colors.primary, selectedLabelColor = colors.onPrimary,
+                ),
+                border = BorderStroke(1.dp, if (selected) colors.primary else colors.onSurfaceVariant),
+            )
         }
     }
 }
