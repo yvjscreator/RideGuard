@@ -28,6 +28,14 @@ internal class OfferTabs(private val context: Context, private val warning: Bool
         setStroke(OfferCard.borderWidth(context, warning), if (warning) OfferCard.WARNING_YELLOW else OfferCard.CARD_BORDER)
     }
 
+    // Only the left border takes space inside the slot. Shift the artwork
+    // without changing its size or moving the touch target.
+    private val centerOffset = OfferCard.borderWidth(context, warning) / 2
+
+    private fun View.centerArtwork(padding: Int, offset: Int) {
+        setPadding(padding + offset, padding, padding - offset, padding)
+    }
+
     private fun platformIcon(platform: RidePlatform): View {
         val (name, appId) = when (platform) {
             RidePlatform.UBER -> "Uber" to "com.ubercab.driver"
@@ -42,8 +50,9 @@ internal class OfferTabs(private val context: Context, private val warning: Bool
         }
         val view = if (icon != null) ImageView(context).apply {
             setImageDrawable(icon)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            centerArtwork(dp(6), centerOffset)
         } else TextView(context).apply {
+            centerArtwork(dp(2), centerOffset)
             text = name
             gravity = Gravity.CENTER
             setTypeface(typeface, Typeface.BOLD)
@@ -59,7 +68,8 @@ internal class OfferTabs(private val context: Context, private val warning: Bool
         background = null
         setImageResource(R.drawable.ic_restrict_zone)
         scaleType = ImageView.ScaleType.FIT_CENTER
-        setPadding(dp(8), dp(8), dp(8), dp(8))
+        // The red badge already shifts the pin slightly to the right.
+        centerArtwork(dp(8), centerOffset / 2)
         contentDescription = "Restringir zona"
     }
 
