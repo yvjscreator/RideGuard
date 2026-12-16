@@ -86,6 +86,7 @@ class OfferAccessibilityService : AccessibilityService() {
         if (visualOffer) hideCurrentOffer()
         if (!currentSettings.didiOcr) return
         visualReader = DidiVisualReader(this,
+            overlayBounds = overlay::screenBounds,
             enabled = { currentSettings.goalsFor(LocalDateTime.now()) != null && (visualOffer || !overlay.isShowing()) },
             onResult = { offer ->
                 val goals = currentSettings.goalsFor(LocalDateTime.now())

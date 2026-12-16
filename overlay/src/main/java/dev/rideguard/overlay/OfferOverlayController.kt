@@ -2,6 +2,7 @@ package dev.rideguard.overlay
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -24,6 +25,12 @@ class OfferOverlayController(
     private var hideGeneration = 0
 
     fun isShowing(): Boolean = overlay != null
+
+    fun screenBounds(): Rect? = overlay?.let { panel ->
+        val position = IntArray(2)
+        panel.getLocationOnScreen(position)
+        Rect(position[0], position[1], position[0] + panel.width, position[1] + panel.height)
+    }
 
     fun show(evaluation: OfferEvaluation, destinationAlert: DestinationAlert?, quickAddZone: String? = null,
         rateUnitStyle: RateUnitStyle = RateUnitStyle.ICONS,

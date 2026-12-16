@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -21,6 +24,7 @@ import java.util.concurrent.Executors
 @RequiresApi(30)
 internal class DidiVisualReader(
     private val service: AccessibilityService,
+    private val overlayBounds: () -> Rect?,
     private val enabled: () -> Boolean,
     private val onResult: (RawOffer?) -> Unit,
 ) : Closeable {
@@ -56,6 +60,8 @@ internal class DidiVisualReader(
             handler.postDelayed(check, 3000)
             return
         }
+        // Before Android 14 the screenshot also contains our own fares and duration.
+        val exclude = if (Build.VERSION.SDK_INT < 34) overlayBounds() else null
         busy = true
         val callback = object : AccessibilityService.TakeScreenshotCallback {
             override fun onFailure(errorCode: Int) = failed("capture $errorCode")
@@ -72,7 +78,7 @@ internal class DidiVisualReader(
                         buffer.use {
                             val source = requireNotNull(Bitmap.wrapHardwareBuffer(it, result.colorSpace))
                             try {
-                                downsample(source)
+                                downsample(source, exclude)
                             } finally {
                                 source.recycle()
                             }
@@ -91,12 +97,19 @@ internal class DidiVisualReader(
         }.onFailure { failed("permission") }
     }
 
-    private fun downsample(source: Bitmap): Bitmap {
+    private fun downsample(source: Bitmap, exclude: Rect?): Bitmap {
         val scale = minOf(1f, 1600f / maxOf(source.width, source.height))
         val scaled = Bitmap.createScaledBitmap(source, (source.width * scale).toInt(),
             (source.height * scale).toInt(), true)
         return try {
-            requireNotNull(scaled.copy(Bitmap.Config.ARGB_8888, false))
+            requireNotNull(scaled.copy(Bitmap.Config.ARGB_8888, exclude != null)).also { image ->
+                if (exclude != null) {
+                    val canvas = Canvas(image)
+                    canvas.scale(scale, scale)
+                    canvas.clipRect(exclude)
+                    canvas.drawColor(Color.BLACK)
+                }
+            }
         } finally {
             if (scaled !== source) scaled.recycle()
         }
@@ -113,14 +126,17 @@ internal class DidiVisualReader(
                 MlKitOfferDetector.initialize(service)
                 MlKitOfferDetector(listOf(parser)).also { detector = it }
             }
-            reader.detect(image) { result ->
+            var searching = false
+            reader.detect(image, onUnparsed = { text ->
+                searching = text.lineSequence().any { it.trim().equals("Buscando", ignoreCase = true) }
+            }) { result ->
                 image.recycle()
                 if (result.isFailure) failed("recognition")
                 else if (window != activeWindow()) discardFrame(2500)
                 else {
                     val offer = result.getOrNull()
                     if (offer == null) misses++
-                    if (offer != null || misses >= 2) {
+                    if (offer != null || searching || misses >= 2) {
                         misses = 0
                         onResult(offer)
                     }

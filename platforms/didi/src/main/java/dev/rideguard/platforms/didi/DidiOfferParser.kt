@@ -12,7 +12,9 @@ class DidiOfferParser : OfferParser {
     override fun parse(rawText: String): RawOffer? {
         if (!rawText.contains("min", ignoreCase = true)) return null
         val text = rawText.replace('\u00A0', ' ').replace('\u202F', ' ')
-        val fare = OfferTextFields.fareArs(text.replace(dynamicFare, " "))
+        // The accept button repeats the actual fare. Other amounts may be bonuses or counteroffers.
+        val acceptedFare = acceptButton.find(text)?.value
+        val fare = OfferTextFields.fareArs(acceptedFare ?: text.replace(dynamicFare, " "))
             ?.takeIf { it.isFinite() && it > 0 } ?: return null
         val legs = OfferTextFields.legsInOrder(text)
         if (legs.size != 2) return null
@@ -36,11 +38,14 @@ class DidiOfferParser : OfferParser {
             pickupKm = pickup.km,
             tripMinutes = trip.minutes,
             tripKm = trip.km,
-            sourceText = rawText,
+            // A verified bank card is a passenger credential, even on cash trips.
+            sourceText = verifiedCard.replace(rawText, ""),
         )
     }
 
     private companion object {
+        val acceptButton = Regex("""\bAceptar\s*(?:ARS|\x24)\s*[0-9][0-9.,]*""", RegexOption.IGNORE_CASE)
+        val verifiedCard = Regex("""\btarjeta\s+bancaria\s+verificada\b""", RegexOption.IGNORE_CASE)
         val dynamicFare = Regex(
             """(?:ARS|\x24)\s*[\d.,]+\s+(?:de\s+)?tarifa base din[áa]mica""",
             RegexOption.IGNORE_CASE,

@@ -1,9 +1,31 @@
 package dev.rideguard.platforms.didi
 
+import dev.rideguard.core.model.PaymentMethod
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DidiOfferParserTest {
+    @Test
+    fun `uses accepted fare instead of overlay rates and ignores passenger verification`() {
+        val offer = DidiOfferParser().parse(
+            "$1.800\n$1.038\nPoné Tu Precio · Pago en efectivo\n$21.900\n" +
+                "Tarjeta bancaria verificada\n7 min (1,2 km)\n68 min (19,9 km)\n" +
+                "Aceptar $21.900\n$23.700 $25.400",
+        )!!
+        assertEquals(21900.0, offer.fareArs, 0.001)
+        assertEquals(75, offer.totalMinutes)
+        assertEquals(21.1, offer.totalKm, 0.001)
+        assertEquals(PaymentMethod.CASH, offer.payment)
+    }
+
+    @Test
+    fun `verified bank card alone does not indicate payment method`() {
+        val offer = DidiOfferParser().parse(
+            "$4.300\nTarjeta bancaria verificada\n4 min (390 m)\n21 min (5,6 km)",
+        )!!
+        assertEquals(null, offer.payment)
+    }
+
     @Test
     fun `handles a dynamic surcharge before the total and nonbreaking spaces`() {
         val offer = DidiOfferParser().parse(

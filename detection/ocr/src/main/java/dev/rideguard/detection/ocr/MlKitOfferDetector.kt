@@ -25,6 +25,7 @@ class MlKitOfferDetector(
     fun detect(
         bitmap: Bitmap,
         preferredPlatform: RidePlatform? = null,
+        onUnparsed: (String) -> Unit = {},
         callback: (Result<RawOffer?>) -> Unit,
     ) {
         recognizer.process(InputImage.fromBitmap(bitmap, 0))
@@ -35,7 +36,7 @@ class MlKitOfferDetector(
                     val text = lines.joinToString("\n") { it.text }
                     val ordered = if (preferredPlatform == null) parsers
                         else parsers.sortedBy { it.platform != preferredPlatform }
-                    ordered.firstNotNullOfOrNull { it.parse(text) }
+                    ordered.firstNotNullOfOrNull { it.parse(text) }.also { if (it == null) onUnparsed(text) }
                 })
             }
     }
