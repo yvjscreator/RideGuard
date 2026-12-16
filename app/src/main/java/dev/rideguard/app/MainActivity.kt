@@ -291,7 +291,7 @@ private fun SettingsScreen(
             if (selectedTab == 2) {
             Text("Destinos a evitar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Un borde amarillo y un icono avisan si el destino coincide con una zona o calle de tu lista.")
-            Text("Con el auto detenido, puedes usar «Restringir zona» en la tarjeta para guardar el barrio. Aquí puedes quitarlo.",
+            Text("Con el auto detenido, puedes tocar el pin a la izquierda de la tarjeta para guardar el barrio. Aquí puedes quitarlo.",
                 style = MaterialTheme.typography.bodySmall)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -473,7 +473,7 @@ private fun SettingsScreen(
 private fun StyleCard(style: RateUnitStyle, onSelect: (RateUnitStyle) -> Unit) {
     val example = remember {
         OfferCalculator.evaluate(
-            RawOffer(RidePlatform.UNKNOWN, 6000.0, 4, 1.0, 14, 7.0, "Pago en efectivo"),
+            RawOffer(RidePlatform.CABIFY, 6000.0, 4, 1.0, 14, 7.0, "Pago en efectivo"),
             DriverGoals(15000.0, 800.0),
         )
     }
@@ -485,7 +485,7 @@ private fun StyleCard(style: RateUnitStyle, onSelect: (RateUnitStyle) -> Unit) {
                 color = colors.onSurfaceVariant)
             key(style) {
                 AndroidView(
-                    factory = { context -> OfferCard(context).create(example, style) },
+                    factory = { context -> OfferCard(context).create(example, style, hasZoneAction = true, preview = true) },
                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp),
                 )
             }

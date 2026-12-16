@@ -3,13 +3,13 @@ package dev.rideguard.overlay
 import android.accessibilityservice.AccessibilityService
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.ImageButton
+import android.widget.Toast
 import dev.rideguard.core.model.DestinationAlert
 import dev.rideguard.core.model.OfferEvaluation
 import dev.rideguard.core.settings.RateUnitStyle
@@ -20,7 +20,7 @@ class OfferOverlayController(
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var overlay: View? = null
-    private var quickButton: Button? = null
+    private var quickButton: ImageButton? = null
     private var quickZone: String? = null
     private var hideGeneration = 0
 
@@ -60,32 +60,19 @@ class OfferOverlayController(
         overlay = panel
         if (quickAddZone != null) {
             quickZone = quickAddZone
-            val button = Button(service).apply {
-                text = "Restringir zona"
-                textSize = 13f
-                isAllCaps = false
-                minWidth = 0
-                minHeight = dp(42)
-                setPadding(dp(12), 0, dp(12), 0)
-                setTextColor(OfferCard.STATS_TEXT)
-                background = GradientDrawable().apply {
-                    setColor(TAB_BACKGROUND)
-                    val radius = dp(18).toFloat()
-                    cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
-                    setStroke(
-                        dp(if (destinationAlert == null) 2 else 4),
-                        if (destinationAlert == null) OfferCard.CARD_BORDER else OfferCard.WARNING_YELLOW,
-                    )
-                }
+            val tabs = OfferTabs(service, destinationAlert != null)
+            val button = tabs.action().apply {
+                contentDescription = "Restringir zona de destino, $quickAddZone"
+                tooltipText = contentDescription
                 setOnClickListener {
                     isEnabled = false
-                    text = "Restringiendo…"
+                    alpha = 0.55f
+                    contentDescription = "Restringiendo zona"
                     onQuickAdd(quickAddZone)
                 }
             }
             val buttonParams = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                tabs.size, tabs.size,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -98,8 +85,8 @@ class OfferOverlayController(
             }
             panel.post {
                 if (overlay === panel) {
-                    buttonParams.width = panel.width
-                    buttonParams.y += panel.height - dp(2)
+                    buttonParams.x += panel.width - tabs.size
+                    buttonParams.y += (panel.height - 2 * tabs.size - tabs.gap) / 2 + tabs.size + tabs.gap
                     runCatching { windowManager.addView(button, buttonParams) }
                         .onSuccess { quickButton = button }
                 }
@@ -125,7 +112,12 @@ class OfferOverlayController(
     fun resolveQuickAdd(zone: String, saved: Boolean) {
         if (quickZone != zone) return
         quickButton?.apply {
-            text = if (saved) "Zona restringida" else "No se pudo restringir · Reintentar"
+            alpha = 1f
+            if (saved) setImageResource(R.drawable.ic_zone_saved)
+            contentDescription = if (saved) "Zona restringida, $zone" else "Volver a restringir $zone"
+            tooltipText = contentDescription
+            Toast.makeText(service, if (saved) "Zona restringida · $zone" else
+                "No se pudo restringir $zone. Volvé a intentarlo.", Toast.LENGTH_SHORT).show()
             isEnabled = !saved
         }
     }
@@ -134,6 +126,5 @@ class OfferOverlayController(
 
     private companion object {
         const val DISPLAY_DURATION_MS = 18_000L
-        val TAB_BACKGROUND = 0xFF2B3037.toInt()
     }
 }

@@ -29,22 +29,26 @@ class OfferCard(private val context: Context) {
         evaluation: OfferEvaluation,
         rateUnitStyle: RateUnitStyle,
         destinationAlert: DestinationAlert? = null,
-        attachedButton: Boolean = false,
+        hasZoneAction: Boolean = false,
+        preview: Boolean = false,
     ): LinearLayout {
         val hourlyColor = if (TargetFailure.HOURLY_RATE in evaluation.unmetTargets) METRIC_BAD else METRIC_GOOD
         val perKmColor = if (TargetFailure.PER_KM in evaluation.unmetTargets) METRIC_BAD else METRIC_GOOD
 
-        return LinearLayout(context).apply {
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+            val tabs = OfferTabs(context, destinationAlert != null)
+            addView(tabs.column(evaluation.offer.platform, hasZoneAction, preview),
+                tabs.size, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val metrics = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
                 setColor(CARD_BACKGROUND)
-                if (!attachedButton) {
-                    cornerRadius = dp(18).toFloat()
-                } else {
-                    val radius = dp(18).toFloat()
-                    cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-                }
+                cornerRadius = dp(18).toFloat()
                 setStroke(
                     dp(if (destinationAlert == null) 2 else 4),
                     if (destinationAlert == null) CARD_BORDER else WARNING_YELLOW,
@@ -94,7 +98,8 @@ class OfferCard(private val context: Context) {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(2) })
         }
-
+        panel.addView(metrics, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        return panel
     }
 
     private fun metricRow(
@@ -124,7 +129,7 @@ class OfferCard(private val context: Context) {
                 gravity = Gravity.START
                 setSingleLine(true)
                 maxWidth = context.resources.displayMetrics.widthPixels -
-                    dp(56 + (if (destinationAlert == null) 0 else 22) +
+                    dp(48 + 56 + (if (destinationAlert == null) 0 else 22) +
                         (if (rateUnitStyle == RateUnitStyle.ICONS) 20 else 0))
                 setAutoSizeTextTypeUniformWithConfiguration(18, 25, 1, TypedValue.COMPLEX_UNIT_SP)
                 contentDescription = "${if (unit == "/h") "Por hora" else "Por kilómetro"}: $value"
