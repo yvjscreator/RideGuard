@@ -10,19 +10,25 @@ class DidiOfferParser : OfferParser {
     override val packageNames = setOf("com.didiglobal.driver")
 
     override fun parse(rawText: String): RawOffer? {
-        val fare = OfferTextFields.fareArs(rawText) ?: return null
+        if (!rawText.contains("min", ignoreCase = true)) return null
+        val text = rawText.replace('\u00A0', ' ').replace('\u202F', ' ')
+        val fare = OfferTextFields.fareArs(text.replace(dynamicFare, " "))
+            ?.takeIf { it.isFinite() && it > 0 } ?: return null
+        val legs = OfferTextFields.legsInOrder(text)
+        if (legs.size != 2) return null
         val labeledPickup = OfferTextFields.leg(
-            rawText,
+            text,
             listOf("Recoger", "Recogida", "Hasta el pasajero"),
         )
-        val labeledTrip = OfferTextFields.leg(rawText, listOf("Viaje", "Destino", "Recorrido"))
+        val labeledTrip = OfferTextFields.leg(text, listOf("Viaje", "Destino", "Recorrido"))
         val (pickup, trip) = if (labeledPickup != null && labeledTrip != null) {
             labeledPickup to labeledTrip
         } else {
-            val legs = OfferTextFields.legsInOrder(rawText)
-            if (legs.size != 2) return null
-            legs[0] to legs[1]
+            if (labeledPickup != null && labeledPickup != legs.first()) return null
+            if (labeledTrip != null && labeledTrip != legs.last()) return null
+            legs.first() to legs.last()
         }
+        if (trip.minutes <= 0 || trip.km <= 0 || !trip.km.isFinite() || !pickup.km.isFinite()) return null
         return RawOffer(
             platform = platform,
             fareArs = fare,
@@ -31,6 +37,13 @@ class DidiOfferParser : OfferParser {
             tripMinutes = trip.minutes,
             tripKm = trip.km,
             sourceText = rawText,
+        )
+    }
+
+    private companion object {
+        val dynamicFare = Regex(
+            """(?:ARS|\x24)\s*[\d.,]+\s+(?:de\s+)?tarifa base din[áa]mica""",
+            RegexOption.IGNORE_CASE,
         )
     }
 }

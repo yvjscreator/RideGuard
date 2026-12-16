@@ -17,20 +17,29 @@ internal object AccessibilityTextReader {
         var totalChars = 0
 
         fun collect(value: CharSequence?) {
-            val normalized = value?.toString()?.trim()?.take(MAX_VALUE_CHARS).orEmpty()
+            val normalized = value?.trim()?.take(MAX_VALUE_CHARS)?.toString().orEmpty()
             if (normalized.isEmpty() || totalChars + normalized.length > MAX_TOTAL_CHARS) return
             if (values.add(normalized)) totalChars += normalized.length
         }
 
-        while (pending.isNotEmpty() && visited < MAX_NODES) {
-            val node = pending.removeFirst()
-            visited++
-            collect(node.text)
-            collect(node.contentDescription)
-            for (index in 0 until node.childCount) {
-                node.getChild(index)?.let(pending::addLast)
+        try {
+            while (pending.isNotEmpty() && totalChars < MAX_TOTAL_CHARS) {
+                val node = pending.removeFirst()
+                visited++
+                try {
+                    collect(node.text)
+                    collect(node.contentDescription)
+                    // Bound queued nodes too, even for a very wide accessibility tree.
+                    val remaining = MAX_NODES - visited - pending.size
+                    for (index in 0 until minOf(node.childCount, remaining)) {
+                        node.getChild(index)?.let(pending::addLast)
+                    }
+                } finally {
+                    if (node !== root) node.recycle()
+                }
             }
-            if (node !== root) node.recycle()
+        } finally {
+            pending.forEach { it.recycle() }
         }
         return values.joinToString("\n")
     }

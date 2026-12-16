@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -35,8 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -122,10 +126,11 @@ private fun SettingsScreen(
     var schedule by remember { mutableStateOf(initial.schedule) }
     var rateUnitStyle by remember { mutableStateOf(initial.rateUnitStyle) }
     var savedSchedule by remember { mutableStateOf(initial.schedule) }
-    var message by remember { mutableStateOf("") }
-    var selectedTab by remember { mutableStateOf(0) }
+    var message by remember(regularHourly, regularKm, busyHourly, busyKm, usualHours,
+        avoidedZones, avoidedStreets, rateUnitStyle) { mutableStateOf("") }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
 
-    val hours = usualHours.numberOrNull()?.takeIf { it > 0.0 && it <= 24.0 }
+    val hours = usualHours.numberOrNull(maxHours = 24)
     val regularEstimate = regularHourly.numberOrNull()?.let { hourly -> hours?.let { hourly * it } }
     val busyEstimate = busyHourly.numberOrNull()?.let { hourly -> hours?.let { hourly * it } }
     val today = LocalDateTime.now()
@@ -140,17 +145,15 @@ private fun SettingsScreen(
         val regularDistance = regularKm.numberOrNull()
         val busyHour = busyHourly.numberOrNull()
         val busyDistance = busyKm.numberOrNull()
-        val workHours = usualHours.numberOrNull()
-        if (listOf(regularHour, regularDistance, busyHour, busyDistance).any { it == null || it <= 0.0 } ||
-            workHours == null || workHours <= 0.0 || workHours > 24.0
-        ) {
-            message = "Completa metas positivas y una jornada de hasta 24 horas."
+        if (regularHour == null || regularDistance == null || busyHour == null || busyDistance == null || hours == null) {
+            selectedTab = if (hours == null) 0 else 1
+            message = if (hours == null) "Revisa las horas de tu jornada." else "Revisa los objetivos marcados."
             return@save
         } else {
             val settings = RideGuardSettings(
-                regularGoals = DriverGoals(regularHour ?: return@save, regularDistance ?: return@save),
-                busyDaysGoals = DriverGoals(busyHour ?: return@save, busyDistance ?: return@save),
-                usualWorkHours = workHours,
+                regularGoals = DriverGoals(regularHour, regularDistance),
+                busyDaysGoals = DriverGoals(busyHour, busyDistance),
+                usualWorkHours = hours,
                 schedule = schedule,
                 avoidedZones = avoidedZones,
                 avoidedStreets = avoidedStreets,
@@ -164,7 +167,7 @@ private fun SettingsScreen(
     }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
             Button(modifier = Modifier.fillMaxWidth(), onClick = saveSettings) { Text("Guardar cambios") }
             if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.primary)
         }
@@ -184,13 +187,11 @@ private fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
             if (selectedTab == 0) {
-            Text("Ofertas claras mientras trabajas.")
             ServiceCard(accessibilityEnabled, activeNow, onOpenAccessibility, onOpenAppInfo, onOpenBackgroundSettings)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Estilo de la tarjeta", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Elige cómo se indica el precio por hora y por kilómetro. El reloj y la bandera de los totales permanecen debajo.",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text("Unidades de precio por hora y por kilómetro", style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = rateUnitStyle == RateUnitStyle.ICONS,
@@ -203,19 +204,13 @@ private fun SettingsScreen(
                             label = { Text("Texto /h, /km") },
                         )
                     }
-                    Text("Pulsa «Guardar cambios» para aplicar el estilo a las próximas ofertas.",
-                        style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Text("Toca «Restringir zona» solo con el auto detenido. La acción guarda el barrio indicado, nunca la calle; puedes quitarlo en Destinos.",
-                style = MaterialTheme.typography.bodySmall)
             }
 
             if (selectedTab == 1) {
             Text("Objetivos por día", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Cada métrica se compara por separado con su mínimo. La recogida y la espera estimada están incluidas.")
-            Text("Verde: esa métrica cumple su objetivo. Rojo: queda por debajo. RideGuard muestra ambas por separado para que tú decidas si la oferta te conviene.",
-                style = MaterialTheme.typography.bodySmall)
+            Text("Cada valor se muestra en verde si alcanza su mínimo y en rojo si queda por debajo.")
             ProfileCard("Lunes a miércoles", regularHourly, regularKm,
                 onHourlyChange = { regularHourly = it }, onKmChange = { regularKm = it })
             ProfileCard("Jueves a domingo", busyHourly, busyKm,
@@ -224,7 +219,9 @@ private fun SettingsScreen(
 
             if (selectedTab == 2) {
             Text("Destinos a evitar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Una zona o calle de esta lista añade un borde amarillo y un icono de alerta. No cambia el color de rentabilidad ni acepta o rechaza viajes.")
+            Text("Un borde amarillo y un icono avisan si el destino coincide con una zona o calle de tu lista.")
+            Text("Con el auto detenido, puedes usar «Restringir zona» en la tarjeta para guardar el barrio. Aquí puedes quitarlo.",
+                style = MaterialTheme.typography.bodySmall)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Zonas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -306,11 +303,10 @@ private fun SettingsScreen(
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Jornada habitual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    NumberField("Normalmente, ¿cuántas horas trabajas?", usualHours) { usualHours = it }
-                    Text("Ganancias estimadas en jornada de ${hours?.plain() ?: "—"} horas")
-                    Text("Lun–Mié: ${regularEstimate?.money() ?: "—"}")
-                    Text("Jue–Dom: ${busyEstimate?.money() ?: "—"}")
-                    Text("Referencia bruta: objetivo por hora × horas habituales. La espera de $estimatedWait se aplica a cada oferta, no a esta proyección. Esta tarjeta supone actividad continua y no descuenta gastos del auto.",
+                    NumberField("Horas por jornada", usualHours, maxHours = 24) { usualHours = it }
+                    EstimateRow("Lun – Mié", regularEstimate)
+                    EstimateRow("Jue – Dom", busyEstimate)
+                    Text("Objetivo bruto por jornada según tus horas y mínimos por hora, antes de gastos y pausas.",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -380,7 +376,7 @@ private fun SettingsScreen(
             }
             }
             if (selectedTab == 0) {
-            Text("Con otra app abierta, RideGuard puede analizar una oferta si Uber o Cabify muestran pago, minutos y kilómetros en una ventana visible o notificación completa. Un aviso sin esos datos no basta.",
+            Text("RideGuard necesita el pago, tiempo y distancia de ambos tramos en una ventana visible o notificación completa.",
                 style = MaterialTheme.typography.bodySmall)
             Text("Privacidad: el análisis ocurre en el teléfono. Nunca se aceptan ni rechazan viajes automáticamente.",
                 style = MaterialTheme.typography.bodySmall)
@@ -397,9 +393,18 @@ private fun ProfileCard(title: String, hourly: String, perKm: String,
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            NumberField("Mínimo ARS/h", hourly, onHourlyChange)
-            NumberField("Mínimo ARS/km", perKm, onKmChange)
+            NumberField("Mínimo ARS/h", hourly, onValueChange = onHourlyChange)
+            NumberField("Mínimo ARS/km", perKm, onValueChange = onKmChange)
         }
+    }
+}
+
+@Composable
+private fun EstimateRow(days: String, estimate: Double?) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(days, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(estimate?.money() ?: "—", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -409,26 +414,44 @@ private fun ServiceCard(enabled: Boolean, activeNow: Boolean,
     onOpenBackgroundSettings: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            var expanded by rememberSaveable { mutableStateOf(false) }
             val status = when {
                 !enabled -> "Permiso de Accesibilidad desactivado"
                 activeNow -> "Permiso activo · dentro del horario"
                 else -> "Permiso activo · fuera de horario"
             }
-            Text(status, fontWeight = FontWeight.Bold,
-                color = if (enabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
-            Text("Además de Accesibilidad, algunos teléfonos requieren permitir el inicio automático o la ejecución en segundo plano para que RideGuard siga disponible al cerrar la app o reiniciar.")
-            OutlinedButton(onClick = onOpenAccessibility) { Text("Abrir Accesibilidad") }
-            OutlinedButton(onClick = onOpenBackgroundSettings) { Text("Configurar inicio en segundo plano") }
-            OutlinedButton(onClick = onOpenAppInfo) { Text("Abrir ajustes de RideGuard") }
+            Text(status, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                color = when {
+                    !enabled -> MaterialTheme.colorScheme.error
+                    activeNow -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.secondary
+                })
+            Text("Uber  ·  Cabify  ·  DiDi en prueba", style = MaterialTheme.typography.bodyMedium)
+            if (!enabled) Button(onClick = onOpenAccessibility) { Text("Activar Accesibilidad") }
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Ocultar ajustes del teléfono" else "Ajustes del teléfono")
+            }
+            if (expanded) {
+                Text("Si el análisis se detiene al cerrar la app o reiniciar, revisa el inicio automático y la batería.",
+                    style = MaterialTheme.typography.bodySmall)
+                if (enabled) OutlinedButton(onClick = onOpenAccessibility) { Text("Abrir Accesibilidad") }
+                OutlinedButton(onClick = onOpenBackgroundSettings) { Text("Inicio en segundo plano") }
+                OutlinedButton(onClick = onOpenAppInfo) { Text("Ajustes de RideGuard") }
+            }
         }
     }
 }
 
 @Composable
-private fun NumberField(label: String, value: String, onValueChange: (String) -> Unit) {
+private fun NumberField(label: String, value: String, maxHours: Int? = null, onValueChange: (String) -> Unit) {
+    val invalid = value.numberOrNull(maxHours) == null
     OutlinedTextField(
         modifier = Modifier.fillMaxWidth(), value = value,
         onValueChange = { raw -> onValueChange(raw.filter { it.isDigit() || it == ',' || it == '.' }) },
+        isError = invalid,
+        supportingText = if (invalid) {
+            { Text(if (maxHours == null) "Ingresa un valor mayor que cero." else "Ingresa más de 0 y hasta $maxHours horas.") }
+        } else null,
         label = { Text(label) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
     )
@@ -455,7 +478,12 @@ private fun showTimePicker(context: Context, currentMinutes: Int, onSelected: (I
 }
 
 private fun formatTime(minutes: Int): String = "%02d:%02d".format(Locale.US, minutes / 60, minutes % 60)
-private fun String.numberOrNull(): Double? = replace(',', '.').toDoubleOrNull()?.takeIf(Double::isFinite)
+private fun String.numberOrNull(maxHours: Int? = null): Double? =
+    replace(',', '.').toDoubleOrNull()?.takeIf { value ->
+        val stored = value.toFloat()
+        stored.isFinite() && stored > 0f && (maxHours == null || value <= maxHours)
+    }
+
 private fun Double.plain(): String {
     val rounded = round(this * 100.0) / 100.0
     return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()

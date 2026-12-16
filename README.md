@@ -19,7 +19,7 @@ Esto confirma que, en esa versión de Uber Driver, pago, tiempo y distancia pued
 
 Cuando otra app está delante, Android no permite leer una pantalla oculta de Uber o Cabify. RideGuard analiza sus **ventanas de oferta visibles** sobre otra app y, cuando la plataforma la emite, el texto de una notificación completa. Las ofertas flotantes de Uber y Cabify se comprobaron en el Xiaomi de prueba tanto dentro como fuera de las apps; alguna oferta de Cabify no produjo tarjeta durante las pruebas, por lo que la cobertura aún no es perfecta. Solo muestra métricas si encuentra **pago, minutos y kilómetros tanto de recogida como de viaje**. Un aviso que solo invita a abrir la app no basta. El comportamiento puede variar según versión, teléfono y plataforma.
 
-DiDi queda pendiente: en las ofertas reales observadas en este teléfono, su ventana no expuso texto a Accesibilidad. Su parser experimental permanece en el repositorio como referencia, pero el servicio no escucha DiDi, el APK no incluye su módulo y no se activa OCR ni captura de pantalla.
+DiDi Conductor está en prueba. RideGuard busca el importe total y los dos tramos en una misma ventana o notificación. En el teléfono probado anteriormente, DiDi no expuso el texto de la ventana. En ese caso solo se puede analizar una notificación completa. Falta validar la detección en vivo. El APK funciona sin capturas ni OCR.
 
 Uber Priority puede mostrar un pago adicional por inicio del viaje además de la tarifa total. RideGuard ignora ese adicional como tarifa principal y, si Uber muestra ARS/km estimados, elige el importe coherente con los kilómetros totales. Hay pruebas basadas en dos capturas reales de Priority; la lectura de una oferta Priority en vivo aún debe comprobarse después de instalar esta versión.
 
@@ -65,7 +65,7 @@ Cada día puede habilitarse y tener horas de inicio y fin elegidas con el select
 - `detection:accessibility`: lectura limitada a paquetes de apps de conducción.
 - `detection:ocr`: módulo opcional de reconocimiento con ML Kit desde un `Bitmap` suministrado; no se empaqueta en la app principal.
 - `platforms:uber`, `platforms:cabify`: parsers activos independientes.
-- `platforms:didi`: prototipo no incluido en el APK.
+- `platforms:didi`: detección experimental por texto.
 - `overlay`: panel flotante no interactivo y botón opcional de zona en una ventana separada, mediante `TYPE_ACCESSIBILITY_OVERLAY`.
 
 ## Compilar
@@ -101,7 +101,7 @@ El servicio de Accesibilidad permanece habilitado a nivel del sistema; el horari
 
 ## Privacidad y seguridad
 
-- El servicio declara únicamente los paquetes conocidos de Uber Driver y Cabify Driver; también puede leer eventos de notificación emitidos por esas apps.
+- El servicio declara únicamente los paquetes conocidos de Uber Driver, Cabify Driver y DiDi Conductor; también puede leer eventos de notificación emitidos por esas apps.
 - No se envían capturas, textos ni métricas a servidores.
 - La tarjeta de métricas no recibe toques. Solo el botón opcional «Restringir zona» recibe un toque y no cubre los controles de aceptar/rechazar de la app de conducción.
 - El servicio no declara capacidad para ejecutar gestos.

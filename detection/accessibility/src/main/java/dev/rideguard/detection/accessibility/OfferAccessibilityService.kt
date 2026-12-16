@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.content.ContextCompat
 import dev.rideguard.core.calculator.OfferCalculator
 import dev.rideguard.core.model.DriverGoals
@@ -28,7 +29,7 @@ class OfferAccessibilityService : AccessibilityService() {
     private lateinit var overlay: OfferOverlayController
     private lateinit var currentSettings: RideGuardSettings
     private val eventHandler = Handler(Looper.getMainLooper())
-    private var pendingPackageName: String? = null
+    private val pendingPackages = mutableSetOf<String>()
     private var scanScheduled = false
     private var receiverRegistered = false
     private var lastSignature: String? = null
@@ -84,13 +85,13 @@ class OfferAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             val text = runCatching { NotificationOfferTextReader.read(event) }.getOrNull() ?: return
             val offer = parser.parse(text) ?: run {
-                debugRejected("notification", text)
+                debugRejected("notification/$packageName", text)
                 return
             }
             showOffer(offer, goals)
             return
         }
-        pendingPackageName = packageName
+        pendingPackages.add(packageName)
         if (scanScheduled) return
         scanScheduled = true
         val elapsed = SystemClock.elapsedRealtime() - lastScanAtMs
@@ -100,53 +101,52 @@ class OfferAccessibilityService : AccessibilityService() {
 
     private fun scanVisibleWindows() {
         scanScheduled = false
-        val packageName = pendingPackageName ?: return
-        val parser = registry.forPackage(packageName) ?: return
+        // Coalesce bursts without losing an offer when another driver app updates its map.
+        val packages = pendingPackages.toSet()
+        pendingPackages.clear()
         lastScanAtMs = SystemClock.elapsedRealtime()
         val goals = currentSettings.goalsFor(LocalDateTime.now()) ?: run {
             hideCurrentOffer()
             return
         }
 
-        var activePlatformWindow = false
-        var platformWindowFound = false
+        var watchedWindowActive = false
+        val visited = mutableSetOf<String>()
         val visibleWindows = windows
         for (window in visibleWindows.take(MAX_WINDOWS_TO_INSPECT)) {
             val root = window.root ?: continue
-            val isPlatformWindow = root.packageName?.toString() == packageName
-            if (isPlatformWindow) {
-                platformWindowFound = true
-                activePlatformWindow = activePlatformWindow || window.isActive
-            }
-            val screenText = if (isPlatformWindow) runCatching { AccessibilityTextReader.read(root) }.getOrNull() else null
-            recycleRoot(root)
-            val offer = screenText?.let(parser::parse)
-            if (offer == null) {
-                debugRejected("window", screenText)
+            val name = root.packageName?.toString()
+            if (name == null || name !in packages) {
+                recycleRoot(root)
                 continue
             }
-            showOffer(offer, goals, packageName)
-            return
+            visited.add(name)
+            if (name == watchedPackageName && window.isActive) watchedWindowActive = true
+            if (tryShowWindow(root, name, goals)) return
         }
         // Some Android builds expose the active root but return no interactive windows.
-        if (!platformWindowFound) {
-            val root = rootInActiveWindow ?: return
-            val isPlatformWindow = root.packageName?.toString() == packageName
-            val screenText = if (isPlatformWindow) runCatching { AccessibilityTextReader.read(root) }.getOrNull() else null
-            recycleRoot(root)
-            if (!isPlatformWindow) return
-            val offer = screenText?.let(parser::parse)
-            if (offer != null) {
-                showOffer(offer, goals, packageName)
-                return
+        if (visited.size < packages.size) {
+            rootInActiveWindow?.let { root ->
+                val name = root.packageName?.toString()
+                if (name != null && name in packages && name !in visited) {
+                    if (name == watchedPackageName) watchedWindowActive = true
+                    if (tryShowWindow(root, name, goals)) return
+                } else recycleRoot(root)
             }
-            debugRejected("active-window", screenText)
-            activePlatformWindow = true
         }
+        if (watchedWindowActive) hideCurrentOffer()
+    }
 
-        if (activePlatformWindow) {
-            hideCurrentOffer()
+    private fun tryShowWindow(root: AccessibilityNodeInfo, name: String, goals: DriverGoals): Boolean {
+        val text = runCatching { AccessibilityTextReader.read(root) }.getOrNull()
+        recycleRoot(root)
+        val offer = text?.let { registry.forPackage(name)?.parse(it) }
+        if (offer == null) {
+            debugRejected("window/$name", text)
+            return false
         }
+        showOffer(offer, goals, name)
+        return true
     }
 
     private fun showOffer(offer: RawOffer, goals: DriverGoals, windowPackageName: String? = null) {
@@ -170,8 +170,6 @@ class OfferAccessibilityService : AccessibilityService() {
             OfferCalculator.evaluate(offer, goals)
         }.getOrNull() ?: return
 
-        lastSignature = signature
-        lastShownAtMs = now
         val alert = DestinationAlerts.find(
             offer.destination,
             currentSettings.avoidedZones,
@@ -184,9 +182,16 @@ class OfferAccessibilityService : AccessibilityService() {
                 sendBroadcast(QuickAvoidZoneBroadcast.request(this, zone))
             }
         }
-        if (result.isSuccess && windowPackageName != null) startWindowWatch(windowPackageName)
+        if (result.isSuccess) {
+            lastSignature = signature
+            lastShownAtMs = now
+            watchedPackageName = null
+            if (windowPackageName != null) startWindowWatch(windowPackageName)
+        } else {
+            hideCurrentOffer()
+        }
         if (isDebugBuild) {
-            if (result.isSuccess) Log.d(LOG_TAG, "shown source=${if (windowPackageName == null) "notification" else "window"}")
+            if (result.isSuccess) Log.d(LOG_TAG, "shown platform=${offer.platform} source=${if (windowPackageName == null) "notification" else "window"}")
             else Log.d(LOG_TAG, "overlay failed", result.exceptionOrNull())
         }
     }
@@ -257,7 +262,7 @@ class OfferAccessibilityService : AccessibilityService() {
         get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
     @Suppress("DEPRECATION")
-    private fun recycleRoot(root: android.view.accessibility.AccessibilityNodeInfo) {
+    private fun recycleRoot(root: AccessibilityNodeInfo) {
         root.recycle()
     }
 
