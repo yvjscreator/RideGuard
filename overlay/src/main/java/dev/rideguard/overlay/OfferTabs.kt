@@ -2,6 +2,7 @@ package dev.rideguard.overlay
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -17,12 +18,14 @@ internal class OfferTabs(private val context: Context, private val warning: Bool
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     val size = dp(48)
     val gap = dp(3)
+    // The closed end of the background must be fully behind the rounded card.
+    val overlap = dp(OfferCard.RADIUS_DP) + OfferCard.borderWidth(context, warning)
 
     private fun surface() = GradientDrawable().apply {
         val r = dp(14).toFloat()
         cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
         setColor(0xFF292F38.toInt())
-        setStroke(dp(2), if (warning) OfferCard.WARNING_YELLOW else OfferCard.CARD_BORDER)
+        setStroke(OfferCard.borderWidth(context, warning), if (warning) OfferCard.WARNING_YELLOW else OfferCard.CARD_BORDER)
     }
 
     private fun platformIcon(platform: RidePlatform): View {
@@ -49,28 +52,41 @@ internal class OfferTabs(private val context: Context, private val warning: Bool
             setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         }
         view.contentDescription = "Solicitud de $name"
-        view.background = surface()
         return view
     }
 
     fun action() = ImageButton(context).apply {
-        background = surface()
+        background = null
         setImageResource(R.drawable.ic_restrict_zone)
         scaleType = ImageView.ScaleType.FIT_CENTER
         setPadding(dp(8), dp(8), dp(8), dp(8))
         contentDescription = "Restringir zona"
     }
 
-    // The live action occupies its own touchable window over the spacer.
-    fun column(platform: RidePlatform, hasAction: Boolean, preview: Boolean) = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(platformIcon(platform), size, size)
-        if (hasAction) {
-            val slot = if (preview) action().apply {
-                isClickable = false
-                isFocusable = false
-            } else Space(context)
-            addView(slot, LinearLayout.LayoutParams(size, size).apply { topMargin = gap })
+    // Both backgrounds belong to the lower, non-touchable layer. The live
+    // button draws only the pin over the second slot in its own window.
+    fun column(platform: RidePlatform, hasAction: Boolean, preview: Boolean): LinearLayout =
+        object : LinearLayout(context) {
+            private val tab = surface()
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                for (index in 0 until childCount) {
+                    val slot = getChildAt(index)
+                    tab.setBounds(0, slot.top, width, slot.bottom)
+                    tab.draw(canvas)
+                }
+            }
+        }.apply {
+            setWillNotDraw(false)
+            orientation = LinearLayout.VERTICAL
+            addView(platformIcon(platform), size, size)
+            if (hasAction) {
+                val slot = if (preview) action().apply {
+                    isClickable = false
+                    isFocusable = false
+                } else Space(context)
+                addView(slot, LinearLayout.LayoutParams(size, size).apply { topMargin = gap })
+            }
         }
-    }
 }

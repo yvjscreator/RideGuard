@@ -40,16 +40,32 @@ class OfferTabsTest {
                     val tabs = preview.getChildAt(0) as android.widget.LinearLayout
                     assertEquals(if (hasZone) 2 else 1, tabs.childCount)
                     assertEquals("Solicitud de $name", tabs.getChildAt(0).contentDescription)
-                    assertTrue(tabs.right <= preview.getChildAt(1).left)
+                    val metrics = preview.getChildAt(1)
+                    assertTrue(tabs.right > metrics.left)
+                    assertEquals(metrics.left, tabs.getChildAt(0).right)
+                    val bitmap = Bitmap.createBitmap(preview.width, preview.height, Bitmap.Config.ARGB_8888)
+                    preview.draw(Canvas(bitmap))
+                    val x = metrics.left
+                    for (i in 0 until tabs.childCount) {
+                        val slot = tabs.getChildAt(i)
+                        val top = tabs.top + slot.top
+                        val bottom = tabs.top + slot.bottom
+                        val center = (top + bottom) / 2
+                        // No extra vertical stroke where the tab meets the card.
+                        assertEquals(bitmap.getPixel(x - 4, center), bitmap.getPixel(x - 1, center))
+                        assertTrue(bitmap.getPixel(x - 1, center) != bitmap.getPixel(x, center))
+                        val stroke = bitmap.getPixel(x / 2, top)
+                        fun thickness(start: Int, direction: Int) = (0 until slot.height)
+                            .takeWhile { bitmap.getPixel(x / 2, start + direction * it) == stroke }.size
+                        assertEquals(thickness(top, 1), thickness(bottom - 1, -1))
+                    }
                     if (hasZone) assertTrue(!tabs.getChildAt(1).isClickable)
                     if (InstrumentationRegistry.getArguments().getString("render") == "true") {
-                        val bitmap = Bitmap.createBitmap(preview.width, preview.height, Bitmap.Config.ARGB_8888)
-                        preview.draw(Canvas(bitmap))
                         context.cacheDir.resolve("$name-$style.png").outputStream().use {
                             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
                         }
-                        bitmap.recycle()
                     }
+                    bitmap.recycle()
                 }
             }
         }

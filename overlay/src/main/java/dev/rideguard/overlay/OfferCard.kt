@@ -22,6 +22,7 @@ import dev.rideguard.core.model.PaymentMethod
 import dev.rideguard.core.settings.RateUnitStyle
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Shared by the live overlay and the settings preview. */
 class OfferCard(private val context: Context) {
@@ -41,16 +42,17 @@ class OfferCard(private val context: Context) {
             gravity = Gravity.CENTER_VERTICAL
             val tabs = OfferTabs(context, destinationAlert != null)
             addView(tabs.column(evaluation.offer.platform, hasZoneAction, preview),
-                tabs.size, LinearLayout.LayoutParams.WRAP_CONTENT)
+                LinearLayout.LayoutParams(tabs.size + tabs.overlap, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { rightMargin = -tabs.overlap })
         }
         val metrics = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
                 setColor(CARD_BACKGROUND)
-                cornerRadius = dp(18).toFloat()
+                cornerRadius = dp(RADIUS_DP).toFloat()
                 setStroke(
-                    dp(if (destinationAlert == null) 2 else 4),
+                    borderWidth(context, destinationAlert != null),
                     if (destinationAlert == null) CARD_BORDER else WARNING_YELLOW,
                 )
             }
@@ -196,6 +198,10 @@ class OfferCard(private val context: Context) {
     private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
 
     internal companion object {
+        const val RADIUS_DP = 18
+        fun borderWidth(context: Context, warning: Boolean) =
+            ((if (warning) 4 else 2) * context.resources.displayMetrics.density).roundToInt()
+
         val WARNING_YELLOW = 0xFFFFD54F.toInt()
         val CARD_BACKGROUND = 0xFF20242A.toInt()
         val CARD_BORDER = 0xFF59636E.toInt()
