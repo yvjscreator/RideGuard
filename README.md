@@ -100,11 +100,11 @@ Para compilar y validar también el módulo OCR:
 
 Después de instalar:
 
-1. Abre RideGuard.
-2. Usa las pestañas **Resumen**, **Objetivos**, **Destinos** y **Horarios**. Configura los dos perfiles y tus horas habituales. Si quieres, añade zonas y calles a evitar; una calle puede tener zona opcional. Activa el lunes, toca sus horas para elegirlas y, si quieres, cópialas a toda la semana. Ajusta o desactiva los demás días y pulsa **Guardar cambios**.
-3. Pulsa **Abrir Accesibilidad**.
-4. Activa **Analizador de ofertas RideGuard**.
-5. En **Resumen**, pulsa **Configurar inicio en segundo plano**. En Xiaomi/HyperOS abrirá el panel de inicio automático cuando esté disponible; en otros equipos abre los ajustes de optimización de batería. Permite que RideGuard se inicie automáticamente y evita restricciones agresivas de batería si el sistema ofrece esas opciones.
+1. Abre **RideGuard → Resumen** con el vehículo detenido. Si ya aparece **Detector conectado**, puedes pasar al punto 4.
+2. En Android 13 o posterior, abre **Información de RideGuard** y revisa **⋮ → Permitir ajustes restringidos**. También puede llamarse **Permitir configuración restringida**. Confirma solo si confías en el origen de la aplicación. Si la opción no existe, continúa. Consulta la [guía de Android](https://support.google.com/android/answer/12623953?hl=es-419).
+3. En **Abrir Accesibilidad**, busca **Analizador de ofertas RideGuard** entre las apps descargadas o servicios instalados. Lee el aviso y confirma si estás de acuerdo. Si Android bloquea el acceso, vuelve al paso anterior. Regresa a RideGuard para que compruebe automáticamente si el detector responde. Puedes repetir la comprobación.
+4. Configura **Objetivos**, **Destinos** y **Horarios**. Elige un horario activo o **Todo el tiempo** y pulsa **Guardar cambios**.
+5. Si la detección se interrumpe al cerrar la aplicación o reiniciar, abre **Resumen → Ajustes del teléfono**. En Xiaomi, Redmi y POCO, revisa el inicio automático y el uso de batería. Los nombres pueden variar según la versión de [MIUI o HyperOS](https://www.mi.com/uk/support/faq/details/KA-728047/).
 6. Dentro de tu horario, abre una app de conducción. Cuando aparezca una oferta completa, RideGuard mostrará ARS/h, ARS/km, tiempo total estimado y kilómetros totales. Si coincide un destino a evitar, añade icono y borde amarillo. El panel desaparece al cerrarse la oferta o, como máximo, tras 18 segundos.
 
 El servicio de Accesibilidad permanece habilitado a nivel del sistema; el horario controla el **análisis**, no el permiso. [Android gestiona el ciclo de vida del servicio](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService) después de que lo habilita el usuario. Si el sistema o el fabricante lo desactiva al cerrar la app o reiniciar, vuelve a activarlo desde la tarjeta de estado, configura el inicio automático desde **Resumen** y revisa las [restricciones de batería](https://developer.android.com/topic/performance/background-optimization) y el autoinicio del teléfono. Una app normal no puede concederse ese permiso por sí misma.

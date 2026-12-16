@@ -14,6 +14,7 @@ import java.time.DayOfWeek
 
 /** Sends the saved settings to the detector process without relying on cross-process preferences caching. */
 object DetectorSettingsBroadcast {
+    const val CHECK_CONNECTION = "dev.rideguard.action.CHECK_CONNECTION"
     const val ACTION = "dev.rideguard.action.SETTINGS_CHANGED"
 
     fun createIntent(context: Context, settings: RideGuardSettings): Intent {

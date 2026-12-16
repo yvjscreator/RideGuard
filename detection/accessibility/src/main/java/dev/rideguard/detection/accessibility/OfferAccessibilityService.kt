@@ -51,6 +51,10 @@ class OfferAccessibilityService : AccessibilityService() {
     private var windowWatchScheduled = false
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == DetectorSettingsBroadcast.CHECK_CONNECTION) {
+                if (isOrderedBroadcast) resultCode = android.app.Activity.RESULT_OK
+                return
+            }
             if (intent?.action == QuickAvoidZoneBroadcast.RESULT_ACTION) {
                 overlay.resolveQuickAdd(
                     intent.getStringExtra(QuickAvoidZoneBroadcast.ZONE_EXTRA).orEmpty(),
@@ -77,6 +81,7 @@ class OfferAccessibilityService : AccessibilityService() {
                 settingsReceiver,
                 IntentFilter().apply {
                     addAction(DetectorSettingsBroadcast.ACTION)
+                    addAction(DetectorSettingsBroadcast.CHECK_CONNECTION)
                     addAction(QuickAvoidZoneBroadcast.RESULT_ACTION)
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED,

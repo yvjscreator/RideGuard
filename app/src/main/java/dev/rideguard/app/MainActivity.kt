@@ -2,6 +2,8 @@ package dev.rideguard.app
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.TimePickerDialog
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -89,7 +91,8 @@ import kotlin.math.round
 class MainActivity : ComponentActivity() {
     private lateinit var settingsStore: RideGuardSettingsStore
     private var currentSettings by mutableStateOf(RideGuardSettings())
-    private var accessibilityEnabled by mutableStateOf(false)
+    private var connection by mutableStateOf(DetectorConnection.CHECKING)
+    private var checkId = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,12 +119,10 @@ class MainActivity : ComponentActivity() {
                     theme = theme,
                     onTheme = { theme = it },
                     light = light,
-                    accessibilityEnabled = accessibilityEnabled,
-                    onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                    onOpenAppInfo = {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            "package:$packageName".toUri()))
-                    },
+                    connection = connection,
+                    onCheck = ::checkDetector,
+                    onOpenAccessibility = { openSettings(this, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    onOpenAppInfo = { openSettings(this, appInfo(this)) },
                     onOpenBackgroundSettings = { openBackgroundStartSettings(this) },
                     onExit = { finish() },
                     onSave = { settings ->
@@ -139,9 +140,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        accessibilityEnabled = isAccessibilityServiceEnabled(this)
+        checkDetector()
         val latest = settingsStore.load()
         if (latest != currentSettings) currentSettings = latest
+    }
+
+    // The detector runs in another process. An enabled switch alone does not
+    // confirm that Android finished binding the service after a settings change.
+    private fun checkDetector() {
+        val request = ++checkId
+        connection = DetectorConnection.CHECKING
+        val probe = Intent(DetectorSettingsBroadcast.CHECK_CONNECTION).setPackage(packageName)
+        sendOrderedBroadcast(probe, null, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (request != checkId || isDestroyed || isFinishing) return
+                connection = when {
+                    resultCode == RESULT_OK -> DetectorConnection.CONNECTED
+                    isAccessibilityServiceEnabled(this@MainActivity) -> DetectorConnection.UNRESPONSIVE
+                    else -> DetectorConnection.DISABLED
+                }
+            }
+        }, null, RESULT_CANCELED, null, null)
     }
 }
 
@@ -151,7 +170,8 @@ private fun SettingsScreen(
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
     light: Boolean,
-    accessibilityEnabled: Boolean,
+    connection: DetectorConnection,
+    onCheck: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
@@ -303,7 +323,8 @@ private fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
             if (selectedTab == 0) {
-            ServiceCard(accessibilityEnabled, activeNow, onOpenAccessibility, onOpenAppInfo, onOpenBackgroundSettings)
+            ServiceCard(connection, activeNow, onCheck, onOpenAccessibility, onOpenAppInfo,
+                onOpenBackgroundSettings, onSchedule = { selectPage(3) })
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Tema", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -633,40 +654,6 @@ private fun EstimateRow(days: String, estimate: Double?) {
 }
 
 @Composable
-private fun ServiceCard(enabled: Boolean, activeNow: Boolean,
-    onOpenAccessibility: () -> Unit, onOpenAppInfo: () -> Unit,
-    onOpenBackgroundSettings: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            var expanded by rememberSaveable { mutableStateOf(false) }
-            val status = when {
-                !enabled -> "Permiso de Accesibilidad desactivado"
-                activeNow -> "Permiso activo · dentro del horario"
-                else -> "Permiso activo · fuera de horario"
-            }
-            Text(status, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                color = when {
-                    !enabled -> MaterialTheme.colorScheme.error
-                    activeNow -> MaterialTheme.colorScheme.tertiary
-                    else -> MaterialTheme.colorScheme.secondary
-                })
-            Text("Uber  ·  Cabify  ·  DiDi en prueba", style = MaterialTheme.typography.bodyMedium)
-            if (!enabled) Button(onClick = onOpenAccessibility) { Text("Activar Accesibilidad") }
-            TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) "Ocultar ajustes del teléfono" else "Ajustes del teléfono")
-            }
-            if (expanded) {
-                Text("Si el análisis se detiene al cerrar la app o reiniciar, revisa el inicio automático y la batería.",
-                    style = MaterialTheme.typography.bodySmall)
-                if (enabled) OutlinedButton(onClick = onOpenAccessibility) { Text("Abrir Accesibilidad") }
-                OutlinedButton(onClick = onOpenBackgroundSettings) { Text("Inicio en segundo plano") }
-                OutlinedButton(onClick = onOpenAppInfo) { Text("Ajustes de RideGuard") }
-            }
-        }
-    }
-}
-
-@Composable
 private fun NumberField(label: String, value: String, maxHours: Int? = null, onValueChange: (String) -> Unit) {
     val invalid = value.numberOrNull(maxHours) == null
     OutlinedTextField(
@@ -734,17 +721,32 @@ private fun isAccessibilityServiceEnabled(context: Context): Boolean {
         }
 }
 
+private fun appInfo(context: Context) =
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
+
 private fun openBackgroundStartSettings(context: Context) {
-    val intents = listOf(
+    openSettings(context,
         Intent().setComponent(ComponentName(
             "com.miui.securitycenter",
             "com.miui.permcenter.autostart.AutoStartManagementActivity",
         )),
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
+        appInfo(context),
     )
-    val intent = intents.firstOrNull { it.resolveActivity(context.packageManager) != null } ?: return
-    context.startActivity(intent)
+}
+
+private fun openSettings(context: Context, vararg intents: Intent) {
+    for (intent in intents) {
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: ActivityNotFoundException) {
+            // Not all Android variants expose the same panels.
+        } catch (_: SecurityException) {
+            // Some manufacturers reserve their settings activities for system apps.
+        }
+    }
+    Toast.makeText(context, "Abre los ajustes del teléfono y sigue los pasos de RideGuard.", Toast.LENGTH_LONG).show()
 }
 
 private const val MAX_DESTINATION_RULES = 100
