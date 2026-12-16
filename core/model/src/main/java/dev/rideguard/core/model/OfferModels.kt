@@ -23,6 +23,7 @@ data class RawOffer(
     val sourceText: String,
     val destination: OfferDestination? = null,
 ) {
+    val payment: PaymentMethod? = PaymentMethod.detect(sourceText)
     val totalMinutes: Int get() = pickupMinutes + tripMinutes
     val totalKm: Double get() = pickupKm + tripKm
 }

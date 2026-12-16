@@ -2,6 +2,7 @@ package dev.rideguard.core.calculator
 
 import dev.rideguard.core.model.DriverGoals
 import dev.rideguard.core.model.OfferGrade
+import dev.rideguard.core.model.PaymentMethod
 import dev.rideguard.core.model.RawOffer
 import dev.rideguard.core.model.RidePlatform
 import dev.rideguard.core.model.TargetFailure
@@ -9,6 +10,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class OfferCalculatorTest {
+    @Test
+    fun paymentDelayOnlyAppliesWhenCashIsExplicit() {
+        val cash = observedUberOffer.copy(sourceText = "Pago en efectivo")
+        val app = observedUberOffer.copy(sourceText = "$ 4.000 en app")
+        assertEquals(PaymentMethod.CASH, cash.payment)
+        assertEquals(PaymentMethod.ELECTRONIC, app.payment)
+        assertEquals(PaymentMethod.ELECTRONIC, PaymentMethod.detect("Tarjeta de crédito"))
+        assertEquals(null, PaymentMethod.detect("Efectivo o tarjeta"))
+        assertEquals(null, observedUberOffer.payment)
+        val cashMetrics = OfferCalculator.evaluate(cash, DriverGoals(), 30, 45).metrics
+        val digitalMetrics = OfferCalculator.evaluate(app, DriverGoals(), 30, 45).metrics
+        assertEquals(28.53, cashMetrics.totalMinutes, 0.001)
+        assertEquals(27.78, digitalMetrics.totalMinutes, 0.001)
+        assertEquals(digitalMetrics, OfferCalculator.evaluate(observedUberOffer, DriverGoals(), 30, 45).metrics)
+        assertEquals(digitalMetrics.arsPerKm, cashMetrics.arsPerKm, 0.001)
+        assertEquals(3903 * 60 / 28.53, cashMetrics.arsPerHour, 0.001)
+    }
+
     private val observedUberOffer = RawOffer(
         platform = RidePlatform.UBER,
         fareArs = 3_903.0,

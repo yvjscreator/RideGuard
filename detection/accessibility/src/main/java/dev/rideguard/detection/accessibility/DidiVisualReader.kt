@@ -1,0 +1,164 @@
+package dev.rideguard.detection.accessibility
+
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import android.view.Display
+import androidx.annotation.RequiresApi
+import dev.rideguard.core.model.RawOffer
+import dev.rideguard.detection.ocr.MlKitOfferDetector
+import dev.rideguard.platforms.didi.DidiOfferParser
+import java.io.Closeable
+import java.util.concurrent.Executors
+
+/** With image-only cards there may be no accessibility event when a request arrives. */
+@RequiresApi(30)
+internal class DidiVisualReader(
+    private val service: AccessibilityService,
+    private val enabled: () -> Boolean,
+    private val onResult: (RawOffer?) -> Unit,
+) : Closeable {
+    private val handler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private val power = service.getSystemService(PowerManager::class.java)
+    private val keyguard = service.getSystemService(KeyguardManager::class.java)
+    private val parser = DidiOfferParser()
+    private var detector: MlKitOfferDetector? = null
+    private var closed = false
+    private var busy = false
+    private var misses = 0
+    private val check = Runnable { scan() }
+
+    fun start() = handler.post(check)
+
+    @Suppress("DEPRECATION")
+    private fun activeWindow(): Int? {
+        if (closed || !power.isInteractive || keyguard.isKeyguardLocked || !enabled()) return null
+        val root = service.rootInActiveWindow ?: return null
+        return try {
+            root.windowId.takeIf { root.packageName?.toString() in parser.packageNames }
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun scan() {
+        val window = activeWindow()
+        if (window == null) {
+            onResult(null)
+            releaseDetector()
+            handler.postDelayed(check, 3000)
+            return
+        }
+        busy = true
+        val callback = object : AccessibilityService.TakeScreenshotCallback {
+            override fun onFailure(errorCode: Int) = failed("capture $errorCode")
+
+            override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                val buffer = result.hardwareBuffer
+                if (window != activeWindow()) {
+                    buffer.close()
+                    discardFrame(2500)
+                    return
+                }
+                worker.execute {
+                    val image = runCatching {
+                        buffer.use {
+                            val source = requireNotNull(Bitmap.wrapHardwareBuffer(it, result.colorSpace))
+                            try {
+                                downsample(source)
+                            } finally {
+                                source.recycle()
+                            }
+                        }
+                    }.getOrNull()
+                    handler.post {
+                        if (image == null) failed("bitmap")
+                        else recognize(window, image)
+                    }
+                }
+            }
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 34) service.takeScreenshotOfWindow(window, service.mainExecutor, callback)
+            else service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor, callback)
+        }.onFailure { failed("permission") }
+    }
+
+    private fun downsample(source: Bitmap): Bitmap {
+        val scale = minOf(1f, 1600f / maxOf(source.width, source.height))
+        val scaled = Bitmap.createScaledBitmap(source, (source.width * scale).toInt(),
+            (source.height * scale).toInt(), true)
+        return try {
+            requireNotNull(scaled.copy(Bitmap.Config.ARGB_8888, false))
+        } finally {
+            if (scaled !== source) scaled.recycle()
+        }
+    }
+
+    private fun recognize(window: Int, image: Bitmap) {
+        if (window != activeWindow()) {
+            image.recycle()
+            discardFrame(2500)
+            return
+        }
+        runCatching {
+            val reader = detector ?: run {
+                MlKitOfferDetector.initialize(service)
+                MlKitOfferDetector(listOf(parser)).also { detector = it }
+            }
+            reader.detect(image) { result ->
+                image.recycle()
+                if (result.isFailure) failed("recognition")
+                else if (window != activeWindow()) discardFrame(2500)
+                else {
+                    val offer = result.getOrNull()
+                    if (offer == null) misses++
+                    if (offer != null || misses >= 2) {
+                        misses = 0
+                        onResult(offer)
+                    }
+                    finishScan(1800)
+                }
+            }
+        }.onFailure {
+            image.recycle()
+            failed("initialization")
+        }
+    }
+
+    private fun failed(stage: String) {
+        if (service.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            Log.d("RideGuardDetector", "DiDi OCR failed: $stage")
+        }
+        discardFrame(10000)
+    }
+
+    private fun discardFrame(delay: Long) {
+        if (!closed) onResult(null)
+        finishScan(delay)
+    }
+
+    private fun finishScan(delay: Long) {
+        busy = false
+        if (closed) releaseDetector() else handler.postDelayed(check, delay)
+    }
+
+    private fun releaseDetector() {
+        detector?.close()
+        detector = null
+    }
+
+    override fun close() {
+        closed = true
+        handler.removeCallbacks(check)
+        worker.shutdown()
+        if (!busy) releaseDetector()
+    }
+}

@@ -15,11 +15,15 @@ A 6 min (1.4 km)
 Viaje: 20 min (5.6 km)
 ```
 
-Esto confirma que, en esa versión de Uber Driver, pago, tiempo y distancia pueden leerse sin OCR **cuando la oferta de Uber está visible**. RideGuard usa accesibilidad como fuente principal y mantiene ML Kit OCR como módulo opcional para pantallas o versiones que no expongan texto. El APK principal no incluye ni carga el modelo OCR.
+Esto confirma que, en esa versión de Uber Driver, pago, tiempo y distancia pueden leerse sin OCR **cuando la oferta de Uber está visible**. RideGuard usa accesibilidad como fuente principal y mantiene ML Kit OCR como módulo opcional para pantallas o versiones que no expongan texto. El APK incluye el modelo local para DiDi y lo carga bajo demanda.
 
 Cuando otra app está delante, Android no permite leer una pantalla oculta de Uber o Cabify. RideGuard analiza sus **ventanas de oferta visibles** sobre otra app y, cuando la plataforma la emite, el texto de una notificación completa. Las ofertas flotantes de Uber y Cabify se comprobaron en el Xiaomi de prueba tanto dentro como fuera de las apps; alguna oferta de Cabify no produjo tarjeta durante las pruebas, por lo que la cobertura aún no es perfecta. Solo muestra métricas si encuentra **pago, minutos y kilómetros tanto de recogida como de viaje**. Un aviso que solo invita a abrir la app no basta. El comportamiento puede variar según versión, teléfono y plataforma.
 
-DiDi Conductor está en prueba. RideGuard busca el importe total y los dos tramos en una misma ventana o notificación. En el teléfono probado anteriormente, DiDi no expuso el texto de la ventana. En ese caso solo se puede analizar una notificación completa. Falta validar la detección en vivo. El APK funciona sin capturas ni OCR.
+DiDi Conductor está en prueba. RideGuard intenta leer los dos tramos y el pago de la misma ventana o notificación. Si la oferta solo aparece como imagen, en Android 11 o posterior puedes activar **Resumen → Lectura visual de DiDi** y guardar. Durante el horario habilitado y con DiDi al frente, se procesa una imagen local por vez, con una pausa de 1,8 s entre lecturas. Android 14 o posterior permite limitar la captura a la ventana. En Android 11–13 se captura la pantalla y podrían aparecer otros avisos. Las imágenes se descartan. Una ventana protegida o sin identificación accesible puede impedir la lectura. Falta comprobarlo con una oferta real.
+
+En **Horarios → Todo el tiempo** puedes habilitar la detección las 24 horas con los mínimos del día en curso. Al desactivar esta opción se recupera la programación semanal.
+
+Un billete verde indica efectivo y una tarjeta azul indica pago electrónico. Si el texto es ambiguo o no identifica el medio, se omite el indicador. En **Objetivos → Tiempos por viaje**, indica los segundos de descenso y el tiempo adicional de cobro. El descenso se aplica a todas las ofertas y el cobro solo a las de efectivo confirmado. Ambos valores comienzan en cero. Los ejemplos siguientes usan esos valores iniciales.
 
 Uber Priority puede mostrar un pago adicional por inicio del viaje además de la tarifa total. RideGuard ignora ese adicional como tarifa principal y, si Uber muestra ARS/km estimados, elige el importe coherente con los kilómetros totales. Hay pruebas basadas en dos capturas reales de Priority; la lectura de una oferta Priority en vivo aún debe comprobarse después de instalar esta versión.
 
@@ -28,7 +32,7 @@ Uber Priority puede mostrar un pago adicional por inicio del viaje además de la
 El tiempo usado para ARS/h incluye la recogida, el viaje y una espera estimada para que suba el pasajero. La distancia incluye recogida y viaje:
 
 ```text
-tiempo total estimado = minutos hasta recogida + minutos del viaje + 1,28 min de espera al recoger
+tiempo total estimado = minutos hasta recogida + minutos del viaje + 1,28 min de espera al recoger + (descenso en segundos + cobro aplicable en segundos) / 60
 distancia total = km hasta recogida + km del viaje
 ARS/km = pago / distancia total
 ARS/h = pago × 60 / tiempo total estimado
@@ -63,7 +67,7 @@ Cada día puede habilitarse y tener horas de inicio y fin elegidas con el select
 - `core:calculator`: cálculo y clasificación sin dependencias de UI.
 - `core:settings`: persistencia local de objetivos, horas habituales, horarios y destinos a evitar.
 - `detection:accessibility`: lectura limitada a paquetes de apps de conducción.
-- `detection:ocr`: módulo opcional de reconocimiento con ML Kit desde un `Bitmap` suministrado; no se empaqueta en la app principal.
+- `detection:ocr`: módulo opcional de reconocimiento con ML Kit para ofertas de DiDi.
 - `platforms:uber`, `platforms:cabify`: parsers activos independientes.
 - `platforms:didi`: detección experimental por texto.
 - `overlay`: panel flotante no interactivo y botón opcional de zona en una ventana separada, mediante `TYPE_ACCESSIBILITY_OVERLAY`.
@@ -106,11 +110,11 @@ El servicio de Accesibilidad permanece habilitado a nivel del sistema; el horari
 - La tarjeta de métricas no recibe toques. Solo el botón opcional «Restringir zona» recibe un toque y no cubre los controles de aceptar/rechazar de la app de conducción.
 - El servicio no declara capacidad para ejecutar gestos.
 - No existe código para aceptar o rechazar ofertas.
-- OCR recibe imágenes explícitas; la captura de pantalla con `MediaProjection` no está activada automáticamente.
+- La captura mediante Accesibilidad para DiDi está desactivada por defecto.
 
 ## Consumo de recursos
 
-El detector funciona por eventos mientras no hay oferta. Limita cada lectura a 350 nodos, 16.000 caracteres y espera al menos 750 ms entre escaneos. Solo mientras se muestra una tarjeta comprueba cada 1,5 segundos si la ventana de oferta sigue visible, para ocultarla poco después de que se cierre; la tarjeta dura como máximo 18 segundos. Libera nodos de accesibilidad en versiones antiguas de Android. El servicio corre en el proceso separado `:detector`, por lo que Android puede liberar la interfaz Compose mientras conduces. El overlay usa vistas Android pequeñas. ML Kit no forma parte del APK principal. La compilación `release` activa reducción y optimización de código y recursos.
+Con la lectura visual desactivada, el detector funciona por eventos mientras no hay oferta. Limita cada lectura a 350 nodos, 16.000 caracteres y espera al menos 750 ms entre escaneos. Solo mientras se muestra una tarjeta comprueba cada 1,5 segundos si la ventana de oferta sigue visible, para ocultarla poco después de que se cierre; la tarjeta dura como máximo 18 segundos. Libera nodos de accesibilidad en versiones antiguas de Android. El servicio corre en el proceso separado `:detector`, por lo que Android puede liberar la interfaz Compose mientras conduces. El overlay usa vistas Android pequeñas. El lector visual reduce el lado mayor de la imagen a un máximo de 1600 píxeles y cierra el reconocedor cuando DiDi sale del primer plano. La compilación `release` activa reducción y optimización de código y recursos.
 
 Android reserva los servicios de accesibilidad para funciones que ayudan a usuarios con discapacidades. Una distribución pública debe revisar las políticas vigentes de Google Play y explicar claramente el propósito del servicio. Instalación directa o tiendas alternativas pueden tener requisitos distintos.
 

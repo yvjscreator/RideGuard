@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":platforms:uber"))
     implementation(project(":platforms:cabify"))
     implementation(project(":platforms:didi"))
+    implementation(project(":detection:ocr"))
     implementation(project(":overlay"))
     testImplementation(libs.junit)
 }

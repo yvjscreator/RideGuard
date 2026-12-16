@@ -9,6 +9,15 @@ import org.junit.Test
 
 class RideGuardSettingsTest {
     @Test
+    fun alwaysOnUsesCalendarDayAndPreservesDisabledSchedule() {
+        val settings = RideGuardSettings(alwaysOn = true)
+        val wednesday = LocalDateTime.of(2026, 12, 16, 23, 59)
+        assertEquals(settings.regularGoals, settings.goalsFor(wednesday))
+        assertEquals(settings.busyDaysGoals, settings.goalsFor(wednesday.plusMinutes(1)))
+        assertEquals(null, settings.copy(alwaysOn = false).goalsFor(wednesday))
+    }
+
+    @Test
     fun `rate unit style supports both choices and a safe fallback`() {
         assertEquals(RateUnitStyle.ICONS, RideGuardSettings().rateUnitStyle)
         assertEquals(RateUnitStyle.ICONS, RateUnitStyle.fromStored("ICONS"))

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -28,6 +29,8 @@ class OfferAccessibilityService : AccessibilityService() {
     private lateinit var settingsStore: RideGuardSettingsStore
     private lateinit var overlay: OfferOverlayController
     private lateinit var currentSettings: RideGuardSettings
+    private var visualReader: DidiVisualReader? = null
+    private var visualOffer = false
     private val eventHandler = Handler(Looper.getMainLooper())
     private val pendingPackages = mutableSetOf<String>()
     private var scanScheduled = false
@@ -50,6 +53,7 @@ class OfferAccessibilityService : AccessibilityService() {
             }
             intent?.let(DetectorSettingsBroadcast::read)?.let {
                 currentSettings = it
+                configureVisualReader()
                 lastSignature = null
                 if (it.goalsFor(LocalDateTime.now()) == null) hideCurrentOffer()
             }
@@ -60,6 +64,7 @@ class OfferAccessibilityService : AccessibilityService() {
         settingsStore = RideGuardSettingsStore(this)
         currentSettings = settingsStore.load()
         overlay = OfferOverlayController(this)
+        configureVisualReader()
         if (!receiverRegistered) {
             ContextCompat.registerReceiver(
                 this,
@@ -72,6 +77,23 @@ class OfferAccessibilityService : AccessibilityService() {
             )
             receiverRegistered = true
         }
+    }
+
+    private fun configureVisualReader() {
+        if (Build.VERSION.SDK_INT < 30) return
+        visualReader?.close()
+        visualReader = null
+        if (visualOffer) hideCurrentOffer()
+        if (!currentSettings.didiOcr) return
+        visualReader = DidiVisualReader(this,
+            enabled = { currentSettings.goalsFor(LocalDateTime.now()) != null && (visualOffer || !overlay.isShowing()) },
+            onResult = { offer ->
+                val goals = currentSettings.goalsFor(LocalDateTime.now())
+                if (offer != null && goals != null) {
+                    showOffer(offer, goals, fromOcr = true)
+                } else if (visualOffer) hideCurrentOffer()
+            },
+        ).also { it.start() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -149,10 +171,11 @@ class OfferAccessibilityService : AccessibilityService() {
         return true
     }
 
-    private fun showOffer(offer: RawOffer, goals: DriverGoals, windowPackageName: String? = null) {
+    private fun showOffer(offer: RawOffer, goals: DriverGoals, windowPackageName: String? = null, fromOcr: Boolean = false) {
         val signature = listOf(
             offer.platform,
             offer.fareArs,
+            offer.payment,
             offer.pickupMinutes,
             offer.pickupKm,
             offer.tripMinutes,
@@ -162,12 +185,15 @@ class OfferAccessibilityService : AccessibilityService() {
         ).joinToString("|")
         val now = SystemClock.elapsedRealtime()
         if (signature == lastSignature && now - lastShownAtMs < DUPLICATE_WINDOW_MS) {
-            if (windowPackageName != null && overlay.isShowing()) startWindowWatch(windowPackageName)
+            if (windowPackageName != null && overlay.isShowing()) {
+                visualOffer = false
+                startWindowWatch(windowPackageName)
+            }
             return
         }
 
         val evaluation = runCatching {
-            OfferCalculator.evaluate(offer, goals)
+            OfferCalculator.evaluate(offer, goals, currentSettings.dropoffSeconds, currentSettings.cashSeconds)
         }.getOrNull() ?: return
 
         val alert = DestinationAlerts.find(
@@ -183,6 +209,7 @@ class OfferAccessibilityService : AccessibilityService() {
             }
         }
         if (result.isSuccess) {
+            visualOffer = fromOcr
             lastSignature = signature
             lastShownAtMs = now
             watchedPackageName = null
@@ -191,7 +218,7 @@ class OfferAccessibilityService : AccessibilityService() {
             hideCurrentOffer()
         }
         if (isDebugBuild) {
-            if (result.isSuccess) Log.d(LOG_TAG, "shown platform=${offer.platform} source=${if (windowPackageName == null) "notification" else "window"}")
+            if (result.isSuccess) Log.d(LOG_TAG, "shown platform=${offer.platform} source=${if (fromOcr) "ocr" else if (windowPackageName == null) "notification" else "window"}")
             else Log.d(LOG_TAG, "overlay failed", result.exceptionOrNull())
         }
     }
@@ -235,6 +262,7 @@ class OfferAccessibilityService : AccessibilityService() {
     }
 
     private fun hideCurrentOffer() {
+        visualOffer = false
         lastSignature = null
         watchedPackageName = null
         missingWindowChecks = 0
@@ -271,6 +299,7 @@ class OfferAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        visualReader?.close()
         eventHandler.removeCallbacksAndMessages(null)
         hideCurrentOffer()
         if (receiverRegistered) runCatching { unregisterReceiver(settingsReceiver) }

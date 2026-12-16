@@ -5,7 +5,16 @@ import android.app.TimePickerDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
@@ -23,7 +32,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.runtime.key
+import androidx.compose.ui.viewinterop.AndroidView
+import dev.rideguard.core.calculator.OfferCalculator
+import dev.rideguard.core.model.RawOffer
+import dev.rideguard.core.model.RidePlatform
+import dev.rideguard.overlay.OfferCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,7 +55,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +91,6 @@ class MainActivity : ComponentActivity() {
         currentSettings = settingsStore.load()
         setContent {
             RideGuardTheme {
-                key(currentSettings) {
                 SettingsScreen(
                     initial = currentSettings,
                     accessibilityEnabled = accessibilityEnabled,
@@ -85,13 +100,16 @@ class MainActivity : ComponentActivity() {
                             "package:$packageName".toUri()))
                     },
                     onOpenBackgroundSettings = { openBackgroundStartSettings(this) },
+                    onExit = { finish() },
                     onSave = { settings ->
                         val saved = settingsStore.save(settings)
-                        if (saved) sendBroadcast(DetectorSettingsBroadcast.createIntent(this, settings))
+                        if (saved) {
+                            currentSettings = settings
+                            sendBroadcast(DetectorSettingsBroadcast.createIntent(this, settings))
+                        }
                         saved
                     },
                 )
-                }
             }
         }
     }
@@ -111,101 +129,154 @@ private fun SettingsScreen(
     onOpenAccessibility: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
+    onExit: () -> Unit,
     onSave: (RideGuardSettings) -> Boolean,
 ) {
-    var regularHourly by remember { mutableStateOf(initial.regularGoals.targetArsPerHour.plain()) }
-    var regularKm by remember { mutableStateOf(initial.regularGoals.minimumArsPerKm.plain()) }
-    var busyHourly by remember { mutableStateOf(initial.busyDaysGoals.targetArsPerHour.plain()) }
-    var busyKm by remember { mutableStateOf(initial.busyDaysGoals.minimumArsPerKm.plain()) }
-    var usualHours by remember { mutableStateOf(initial.usualWorkHours.plain()) }
-    var avoidedZones by remember { mutableStateOf(initial.avoidedZones) }
+    var regularHourly by rememberSaveable { mutableStateOf(initial.regularGoals.targetArsPerHour.plain()) }
+    var regularKm by rememberSaveable { mutableStateOf(initial.regularGoals.minimumArsPerKm.plain()) }
+    var busyHourly by rememberSaveable { mutableStateOf(initial.busyDaysGoals.targetArsPerHour.plain()) }
+    var busyKm by rememberSaveable { mutableStateOf(initial.busyDaysGoals.minimumArsPerKm.plain()) }
+    var usualHours by rememberSaveable { mutableStateOf(initial.usualWorkHours.plain()) }
+    var avoidedZones by rememberSaveable { mutableStateOf(initial.avoidedZones) }
     var avoidedStreets by remember { mutableStateOf(initial.avoidedStreets) }
-    var zoneDraft by remember { mutableStateOf("") }
-    var streetDraft by remember { mutableStateOf("") }
-    var streetZoneDraft by remember { mutableStateOf("") }
+    var zoneDraft by rememberSaveable { mutableStateOf("") }
+    var streetDraft by rememberSaveable { mutableStateOf("") }
+    var streetZoneDraft by rememberSaveable { mutableStateOf("") }
     var schedule by remember { mutableStateOf(initial.schedule) }
-    var rateUnitStyle by remember { mutableStateOf(initial.rateUnitStyle) }
-    var savedSchedule by remember { mutableStateOf(initial.schedule) }
-    var message by remember(regularHourly, regularKm, busyHourly, busyKm, usualHours,
-        avoidedZones, avoidedStreets, rateUnitStyle) { mutableStateOf("") }
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var rateUnitStyle by rememberSaveable { mutableStateOf(initial.rateUnitStyle) }
+    var alwaysOn by rememberSaveable { mutableStateOf(initial.alwaysOn) }
+    var didiOcr by rememberSaveable { mutableStateOf(initial.didiOcr) }
+    var dropoff by rememberSaveable { mutableStateOf(initial.dropoffSeconds.toString()) }
+    var cash by rememberSaveable { mutableStateOf(initial.cashSeconds.toString()) }
+    var confirmExit by remember { mutableStateOf(false) }
+    val tabs = listOf("Resumen", "Objetivos", "Destinos", "Horarios")
+    val pager = rememberPagerState(pageCount = { tabs.size })
+    val scope = rememberCoroutineScope()
+    fun selectPage(page: Int) { scope.launch { pager.animateScrollToPage(page) } }
+
+    // A zone may have been saved from the floating card while this screen was in the background.
+    var previousZones by remember { mutableStateOf(initial.avoidedZones) }
+    LaunchedEffect(initial.avoidedZones) {
+        val added = initial.avoidedZones - previousZones.toSet()
+        avoidedZones = (avoidedZones + added).distinct()
+        previousZones = initial.avoidedZones
+    }
 
     val hours = usualHours.numberOrNull(maxHours = 24)
     val regularEstimate = regularHourly.numberOrNull()?.let { hourly -> hours?.let { hourly * it } }
     val busyEstimate = busyHourly.numberOrNull()?.let { hourly -> hours?.let { hourly * it } }
     val today = LocalDateTime.now()
-    val activeNow = savedSchedule.activeDay(today) != null
+    val activeNow = initial.goalsFor(today) != null
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val waitSeconds = DurationDisplay.roundedSeconds(PickupWaitEstimate.MINUTES)
     val estimatedWait = "${waitSeconds / 60} min ${waitSeconds % 60} s"
 
-    val saveSettings: () -> Unit = save@{
+    fun notifyUser(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+    val hasDraft = zoneDraft.isNotBlank() || streetDraft.isNotBlank() || streetZoneDraft.isNotBlank()
+    val dirty = hasDraft || regularHourly != initial.regularGoals.targetArsPerHour.plain() ||
+        regularKm != initial.regularGoals.minimumArsPerKm.plain() ||
+        busyHourly != initial.busyDaysGoals.targetArsPerHour.plain() ||
+        busyKm != initial.busyDaysGoals.minimumArsPerKm.plain() ||
+        usualHours != initial.usualWorkHours.plain() || schedule != initial.schedule ||
+        avoidedZones != initial.avoidedZones || avoidedStreets != initial.avoidedStreets ||
+        rateUnitStyle != initial.rateUnitStyle || alwaysOn != initial.alwaysOn ||
+        didiOcr != initial.didiOcr || dropoff != initial.dropoffSeconds.toString() ||
+        cash != initial.cashSeconds.toString()
+
+    fun saveSettings(exit: Boolean) {
         val regularHour = regularHourly.numberOrNull()
         val regularDistance = regularKm.numberOrNull()
         val busyHour = busyHourly.numberOrNull()
         val busyDistance = busyKm.numberOrNull()
-        if (regularHour == null || regularDistance == null || busyHour == null || busyDistance == null || hours == null) {
-            selectedTab = if (hours == null) 0 else 1
-            message = if (hours == null) "Revisa las horas de tu jornada." else "Revisa los objetivos marcados."
-            return@save
-        } else {
-            val settings = RideGuardSettings(
-                regularGoals = DriverGoals(regularHour, regularDistance),
-                busyDaysGoals = DriverGoals(busyHour, busyDistance),
-                usualWorkHours = hours,
-                schedule = schedule,
-                avoidedZones = avoidedZones,
-                avoidedStreets = avoidedStreets,
-                rateUnitStyle = rateUnitStyle,
-            )
-            if (onSave(settings)) {
-                savedSchedule = settings.schedule
-                message = "Configuración guardada"
-            } else message = "No se pudo guardar. Inténtalo de nuevo."
+        val dropoffSeconds = dropoff.toIntOrNull()
+        val cashSeconds = cash.toIntOrNull()
+        if (hours == null) {
+            selectPage(0)
+            return notifyUser("Revisa las horas de tu jornada.")
         }
+        if (regularHour == null || regularDistance == null || busyHour == null || busyDistance == null ||
+            dropoffSeconds == null || cashSeconds == null) {
+            selectPage(1)
+            return notifyUser("Revisa los valores marcados en Objetivos.")
+        }
+        if (streetDraft.isBlank() && streetZoneDraft.isNotBlank()) {
+            selectPage(2)
+            return notifyUser("Indica la calle o borra la zona opcional.")
+        }
+        val zones = avoidedZones.toMutableList()
+        val streets = avoidedStreets.toMutableList()
+        val zone = zoneDraft.trim()
+        if (zone.isNotEmpty() && !DestinationAlerts.isZoneAvoided(zone, zones)) zones.add(zone)
+        if (streetDraft.isNotBlank()) {
+            val rule = AvoidedStreet(streetDraft.trim(), streetZoneDraft.trim().ifEmpty { null })
+            if (streets.none { it.name.equals(rule.name, true) && it.onlyInZone.equals(rule.onlyInZone, true) }) {
+                streets.add(rule)
+            }
+        }
+        if (zones.size > MAX_DESTINATION_RULES || streets.size > MAX_DESTINATION_RULES) {
+            selectPage(2)
+            return notifyUser("Puedes guardar hasta 100 zonas y 100 calles.")
+        }
+        val settings = RideGuardSettings(
+            regularGoals = DriverGoals(regularHour, regularDistance),
+            busyDaysGoals = DriverGoals(busyHour, busyDistance),
+            usualWorkHours = hours, schedule = schedule, alwaysOn = alwaysOn,
+            avoidedZones = zones, avoidedStreets = streets, rateUnitStyle = rateUnitStyle,
+            didiOcr = didiOcr, dropoffSeconds = dropoffSeconds, cashSeconds = cashSeconds,
+        )
+        if (!onSave(settings)) return notifyUser("No se pudo guardar. Inténtalo de nuevo.")
+        avoidedZones = zones
+        avoidedStreets = streets
+        zoneDraft = ""
+        streetDraft = ""
+        streetZoneDraft = ""
+        regularHourly = regularHour.plain()
+        regularKm = regularDistance.plain()
+        busyHourly = busyHour.plain()
+        busyKm = busyDistance.plain()
+        usualHours = hours.plain()
+        cash = cashSeconds.toString()
+        dropoff = dropoffSeconds.toString()
+        notifyUser("Configuración guardada")
+        if (exit) onExit()
+    }
+
+    BackHandler(enabled = dirty) { confirmExit = true }
+    if (confirmExit) {
+        AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            title = { Text("Cambios sin guardar") },
+            text = { Text("¿Quieres guardar los cambios antes de salir?") },
+            dismissButton = { TextButton(onClick = onExit) { Text("Salir sin guardar") } },
+            confirmButton = {
+                TextButton(onClick = { confirmExit = false; saveSettings(true) }) { Text("Salir y guardar") }
+            },
+        )
     }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Button(modifier = Modifier.fillMaxWidth(), onClick = saveSettings) { Text("Guardar cambios") }
-            if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.primary)
+            Button(modifier = Modifier.fillMaxWidth(), onClick = { saveSettings(false) }) { Text("Guardar cambios") }
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Text("RideGuard", modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            val tabs = listOf("Resumen", "Objetivos", "Destinos", "Horarios")
-            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
+            ScrollableTabRow(selectedTabIndex = pager.currentPage, edgePadding = 12.dp) {
                 tabs.forEachIndexed { index, title ->
-                    Tab(selected = selectedTab == index, onClick = { selectedTab = index }, text = { Text(title) })
+                    Tab(selected = pager.currentPage == index, onClick = { selectPage(index) }, text = { Text(title) })
                 }
             }
-            key(selectedTab) {
+            HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { selectedTab ->
             Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
             if (selectedTab == 0) {
             ServiceCard(accessibilityEnabled, activeNow, onOpenAccessibility, onOpenAppInfo, onOpenBackgroundSettings)
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Estilo de la tarjeta", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Unidades de precio por hora y por kilómetro", style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = rateUnitStyle == RateUnitStyle.ICONS,
-                            onClick = { rateUnitStyle = RateUnitStyle.ICONS },
-                            label = { Text("Iconos") },
-                        )
-                        FilterChip(
-                            selected = rateUnitStyle == RateUnitStyle.TEXT,
-                            onClick = { rateUnitStyle = RateUnitStyle.TEXT },
-                            label = { Text("Texto /h, /km") },
-                        )
-                    }
-                }
-            }
+            StyleCard(rateUnitStyle) { rateUnitStyle = it }
             }
 
             if (selectedTab == 1) {
@@ -288,6 +359,11 @@ private fun SettingsScreen(
             if (selectedTab == 1) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Tiempos por viaje", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    SecondsField("Descenso en todos los viajes (s)", dropoff) { dropoff = it }
+                    SecondsField("Extra al cobrar en efectivo (s)", cash) { cash = it }
+                    Text("Usa tus propios tiempos. El extra solo se suma si la oferta indica efectivo. Cero desactiva cada ajuste.",
+                        style = MaterialTheme.typography.bodySmall)
                     Text("Espera al recoger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Sumamos $estimatedWait estimados desde que llegas hasta que el pasajero sube. El tiempo del panel se muestra como min:seg; los ARS/h y el color incluyen esa espera, pero los ARS/km no cambian.")
                     Text("Es una media histórica de 416 viajes Uber/Lyft en Denver, no una medición argentina ni de tus viajes. No incluye esperas entre ofertas; un posible pago por espera puede cambiar el ingreso final.",
@@ -313,6 +389,8 @@ private fun SettingsScreen(
             }
 
             if (selectedTab == 3) {
+            OptionCard("Todo el tiempo", "Analizar ofertas todos los días a cualquier hora. Se conservan tus horarios.", alwaysOn) { alwaysOn = it }
+            if (!alwaysOn) {
             Text("Horarios de trabajo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Activa el lunes y toca las horas para elegirlas. Puedes copiar ese horario a toda la semana y luego editar o desactivar cualquier día. Un horario como 22:00 a 02:00 cruza medianoche; fuera del horario RideGuard no analiza ofertas.")
             schedule.days.forEachIndexed { index, day ->
@@ -333,12 +411,11 @@ private fun SettingsScreen(
                                         val current = schedule.days[index]
                                         val end = if (selected == 0 && current.endMinute == 0) 1440 else current.endMinute
                                         if (selected == end) {
-                                            message = "El inicio y el fin deben ser distintos."
+                                            notifyUser("El inicio y el fin deben ser distintos.")
                                         } else {
                                             schedule = WeeklySchedule(schedule.days.toMutableList().apply {
                                                 this[index] = current.copy(startMinute = selected, endMinute = end)
                                             })
-                                            message = ""
                                         }
                                     }
                                 }
@@ -347,12 +424,11 @@ private fun SettingsScreen(
                                         val current = schedule.days[index]
                                         val end = if (selected == 0 && current.startMinute == 0) 1440 else selected
                                         if (current.startMinute == end) {
-                                            message = "El inicio y el fin deben ser distintos."
+                                            notifyUser("El inicio y el fin deben ser distintos.")
                                         } else {
                                             schedule = WeeklySchedule(schedule.days.toMutableList().apply {
                                                 this[index] = current.copy(endMinute = end)
                                             })
-                                            message = ""
                                         }
                                     }
                                 }
@@ -366,7 +442,7 @@ private fun SettingsScreen(
                         enabled = day.enabled,
                         onClick = {
                             schedule = schedule.copyMondayToAllDays()
-                            message = "Horario del lunes aplicado a todos los días. Puedes editarlos o desactivarlos antes de guardar."
+                            notifyUser("Horario copiado. Guarda los cambios para aplicarlo.")
                         },
                     ) { Text("Copiar lunes a toda la semana") }
                 }
@@ -375,7 +451,13 @@ private fun SettingsScreen(
                 Text("Activa al menos un día para que aparezca el análisis de ofertas.", color = MaterialTheme.colorScheme.secondary)
             }
             }
+            }
             if (selectedTab == 0) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                OptionCard("Lectura visual de DiDi",
+                    "RideGuard captura la pantalla mientras DiDi está al frente y dentro de tu horario. Puede incluir avisos de otras apps. Las imágenes se procesan en el teléfono y se descartan. Aumenta el uso de batería.",
+                    didiOcr) { didiOcr = it }
+            }
             Text("RideGuard necesita el pago, tiempo y distancia de ambos tramos en una ventana visible o notificación completa.",
                 style = MaterialTheme.typography.bodySmall)
             Text("Privacidad: el análisis ocurre en el teléfono. Nunca se aceptan ni rechazan viajes automáticamente.",
@@ -383,6 +465,72 @@ private fun SettingsScreen(
             }
             }
             }
+        }
+    }
+}
+
+@Composable
+private fun StyleCard(style: RateUnitStyle, onSelect: (RateUnitStyle) -> Unit) {
+    val example = remember {
+        OfferCalculator.evaluate(
+            RawOffer(RidePlatform.UNKNOWN, 6000.0, 4, 1.0, 14, 7.0, "Pago en efectivo"),
+            DriverGoals(15000.0, 800.0),
+        )
+    }
+    val colors = MaterialTheme.colorScheme
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Estilo de la tarjeta", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Vista previa · Viaje de ejemplo", style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant)
+            key(style) {
+                AndroidView(
+                    factory = { context -> OfferCard(context).create(example, style) },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(RateUnitStyle.ICONS, RateUnitStyle.TEXT).forEach { option ->
+                    val selected = style == option
+                    val title = if (option == RateUnitStyle.ICONS) "Iconos" else "Texto /h, /km"
+                    FilterChip(
+                        modifier = Modifier.weight(1f),
+                        selected = selected,
+                        onClick = { onSelect(option) },
+                        label = {
+                            Text(if (selected) "✓  $title" else title, fontWeight = FontWeight.SemiBold)
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = colors.background, labelColor = colors.onBackground,
+                            selectedContainerColor = colors.primary, selectedLabelColor = colors.onPrimary,
+                        ),
+                        border = BorderStroke(1.dp, if (selected) colors.primary else colors.onSurfaceVariant),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecondsField(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        modifier = Modifier.fillMaxWidth(), label = { Text(label) }, value = value,
+        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) onChange(it) },
+        isError = value.toIntOrNull() == null, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
+}
+
+@Composable
+private fun OptionCard(title: String, detail: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Switch(checked = enabled, onCheckedChange = onChange)
+            }
+            Text(detail, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

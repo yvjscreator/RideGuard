@@ -11,8 +11,9 @@ android {
         applicationId = "dev.rideguard.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.5.0"
+        versionCode = 16
+        versionName = "0.6.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -37,8 +38,13 @@ android {
 }
 
 dependencies {
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(project(":detection:ocr"))
+    androidTestImplementation(project(":platforms:didi"))
     implementation(project(":core:model"))
     implementation(project(":core:settings"))
+    implementation(project(":core:calculator"))
+    implementation(project(":overlay"))
     implementation(project(":detection:accessibility"))
 
     implementation(libs.androidx.core.ktx)

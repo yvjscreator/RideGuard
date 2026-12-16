@@ -28,8 +28,12 @@ data class RideGuardSettings(
     val avoidedZones: List<String> = emptyList(),
     val avoidedStreets: List<AvoidedStreet> = emptyList(),
     val rateUnitStyle: RateUnitStyle = RateUnitStyle.ICONS,
+    val alwaysOn: Boolean = false,
+    val didiOcr: Boolean = false,
+    val dropoffSeconds: Int = 0,
+    val cashSeconds: Int = 0,
 ) {
-    fun goalsFor(at: LocalDateTime): DriverGoals? = when (schedule.activeDay(at)) {
+    fun goalsFor(at: LocalDateTime): DriverGoals? = when (if (alwaysOn) at.dayOfWeek else schedule.activeDay(at)) {
         DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY -> regularGoals
         DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY -> busyDaysGoals
         null -> null
@@ -56,6 +60,10 @@ class RideGuardSettingsStore(context: Context) {
             usualWorkHours = preferences.getFloat(USUAL_HOURS, defaults.usualWorkHours.toFloat()).toDouble(),
             avoidedZones = readZones(preferences.getString(AVOIDED_ZONES, null)),
             avoidedStreets = readStreets(preferences.getString(AVOIDED_STREETS, null)),
+            alwaysOn = preferences.getBoolean(ALWAYS_ON, false),
+            didiOcr = preferences.getBoolean(DIDI_OCR, false),
+            dropoffSeconds = preferences.getInt(DROPOFF_SECONDS, 0),
+            cashSeconds = preferences.getInt(CASH_SECONDS, 0),
             rateUnitStyle = RateUnitStyle.fromStored(preferences.getString(RATE_UNIT_STYLE, null)),
             schedule = WeeklySchedule(
                 DayOfWeek.values().map { day ->
@@ -81,6 +89,10 @@ class RideGuardSettingsStore(context: Context) {
             .putFloat(BUSY_HOURLY, settings.busyDaysGoals.targetArsPerHour.toFloat())
             .putFloat(BUSY_KM, settings.busyDaysGoals.minimumArsPerKm.toFloat())
             .putFloat(USUAL_HOURS, settings.usualWorkHours.toFloat())
+            .putBoolean(ALWAYS_ON, settings.alwaysOn)
+            .putBoolean(DIDI_OCR, settings.didiOcr)
+            .putInt(DROPOFF_SECONDS, settings.dropoffSeconds)
+            .putInt(CASH_SECONDS, settings.cashSeconds)
             .putString(RATE_UNIT_STYLE, settings.rateUnitStyle.name)
             .putString(AVOIDED_ZONES, JSONArray(settings.avoidedZones).toString())
             .putString(AVOIDED_STREETS, JSONArray().apply {
@@ -115,6 +127,10 @@ class RideGuardSettingsStore(context: Context) {
         const val BUSY_HOURLY = "busy_hourly"
         const val BUSY_KM = "busy_km"
         const val USUAL_HOURS = "usual_hours"
+        const val ALWAYS_ON = "always_on"
+        const val DIDI_OCR = "didi_ocr"
+        const val DROPOFF_SECONDS = "dropoff_seconds"
+        const val CASH_SECONDS = "cash_seconds"
         const val RATE_UNIT_STYLE = "rate_unit_style"
         const val AVOIDED_ZONES = "avoided_zones"
         const val AVOIDED_STREETS = "avoided_streets"

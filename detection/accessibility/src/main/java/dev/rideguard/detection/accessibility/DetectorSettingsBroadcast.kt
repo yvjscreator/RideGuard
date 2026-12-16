@@ -23,6 +23,10 @@ object DetectorSettingsBroadcast {
             .putExtra(BUSY_HOURLY, settings.busyDaysGoals.targetArsPerHour)
             .putExtra(BUSY_KM, settings.busyDaysGoals.minimumArsPerKm)
             .putExtra(USUAL_HOURS, settings.usualWorkHours)
+            .putExtra(ALWAYS_ON, settings.alwaysOn)
+            .putExtra(DIDI_OCR, settings.didiOcr)
+            .putExtra(DROPOFF_SECONDS, settings.dropoffSeconds)
+            .putExtra(CASH_SECONDS, settings.cashSeconds)
             .putExtra(RATE_UNIT_STYLE, settings.rateUnitStyle.name)
             .putExtra(ENABLED_DAYS, days.map { it.enabled }.toBooleanArray())
             .putExtra(START_MINUTES, days.map { it.startMinute }.toIntArray())
@@ -54,6 +58,10 @@ object DetectorSettingsBroadcast {
                     intent.getDoubleExtra(BUSY_KM, defaults.busyDaysGoals.minimumArsPerKm),
                 ),
                 usualWorkHours = intent.getDoubleExtra(USUAL_HOURS, defaults.usualWorkHours),
+                alwaysOn = intent.getBooleanExtra(ALWAYS_ON, false),
+                didiOcr = intent.getBooleanExtra(DIDI_OCR, false),
+                dropoffSeconds = intent.getIntExtra(DROPOFF_SECONDS, 0),
+                cashSeconds = intent.getIntExtra(CASH_SECONDS, 0),
                 rateUnitStyle = RateUnitStyle.fromStored(intent.getStringExtra(RATE_UNIT_STYLE)),
                 schedule = WeeklySchedule(DayOfWeek.values().mapIndexed { index, day ->
                     WorkDaySchedule(day, enabled[index], starts[index], ends[index])
@@ -71,6 +79,10 @@ object DetectorSettingsBroadcast {
     private const val BUSY_HOURLY = "busy_hourly"
     private const val BUSY_KM = "busy_km"
     private const val USUAL_HOURS = "usual_hours"
+    private const val ALWAYS_ON = "always_on"
+    private const val DIDI_OCR = "didi_ocr"
+    private const val DROPOFF_SECONDS = "dropoff_seconds"
+    private const val CASH_SECONDS = "cash_seconds"
     private const val RATE_UNIT_STYLE = "rate_unit_style"
     private const val ENABLED_DAYS = "enabled_days"
     private const val START_MINUTES = "start_minutes"
