@@ -455,7 +455,7 @@ private fun SettingsScreen(
             if (selectedTab == 0) {
             if (Build.VERSION.SDK_INT >= 30) {
                 OptionCard("Lectura visual de DiDi",
-                    "RideGuard captura la pantalla mientras DiDi está al frente y dentro de tu horario. Puede incluir avisos de otras apps. Las imágenes se procesan en el teléfono y se descartan. Aumenta el uso de batería.",
+                    "Dentro de tu horario, RideGuard lee DiDi en primer plano o en una ventana flotante visible. En Android 11 a 13 se captura la pantalla completa y puede incluir otras apps. Las imágenes se procesan en el teléfono y se descartan. Aumenta el uso de batería.",
                     didiOcr) { didiOcr = it }
             }
             Text("RideGuard necesita el pago, tiempo y distancia de ambos tramos en una ventana visible o notificación completa.",

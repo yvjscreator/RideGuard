@@ -18,6 +18,11 @@ import java.util.concurrent.TimeUnit
 class DidiOcrTest {
     @Test
     fun readsSyntheticOfferWithCashAndPickupInMeters() {
+        // Simulate leaving DiDi and returning without restarting the process.
+        repeat(2) { checkOffer() }
+    }
+
+    private fun checkOffer() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val bitmap = Bitmap.createBitmap(720, 640, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

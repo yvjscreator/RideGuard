@@ -11,6 +11,8 @@ class CabifyOfferParser : OfferParser {
     override val packageNames = setOf("com.cabify.driver")
 
     override fun parse(rawText: String): RawOffer? {
+        // A single marketplace card can have exactly two legs just like a direct request.
+        if (marketplace.containsMatchIn(rawText)) return null
         val fare = OfferTextFields.fareArs(rawText) ?: return null
         val labeledPickup = OfferTextFields.leg(
             rawText,
@@ -33,6 +35,13 @@ class CabifyOfferParser : OfferParser {
             tripKm = trip.km,
             sourceText = rawText,
             destination = DestinationTextFields.afterSecondLeg(rawText),
+        )
+    }
+
+    private companion object {
+        val marketplace = Regex(
+            """\b(?:viajes?\s+disponibles?\s+para\s+ti|[0-9][\d.,]*\s*para\s+ti|posibles\s+ofertas\s+de\s+viaje)\b""",
+            RegexOption.IGNORE_CASE,
         )
     }
 }

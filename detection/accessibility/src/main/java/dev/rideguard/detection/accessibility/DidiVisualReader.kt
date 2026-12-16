@@ -41,15 +41,31 @@ internal class DidiVisualReader(
 
     fun start() = handler.post(check)
 
+    private data class Target(val id: Int, val bounds: Rect?)
+
     @Suppress("DEPRECATION")
-    private fun activeWindow(): Int? {
+    private fun activeWindow(): Target? {
         if (closed || !power.isInteractive || keyguard.isKeyguardLocked || !enabled()) return null
         val root = service.rootInActiveWindow ?: return null
-        return try {
-            root.windowId.takeIf { root.packageName?.toString() in parser.packageNames }
-        } finally {
-            root.recycle()
+        val activeId = root.windowId
+        val foreground = root.packageName?.toString() in parser.packageNames
+        root.recycle()
+        if (foreground) return Target(activeId, null)
+
+        // Only inspect a DiDi panel above the active app. Ignore the small launcher bubble.
+        val visible = service.windows
+        val active = visible.firstOrNull { it.id == activeId } ?: return null
+        val minSize = 160 * service.resources.displayMetrics.density
+        for (panel in visible) {
+            if (panel.layer <= active.layer) continue
+            val bounds = Rect().also(panel::getBoundsInScreen)
+            if (bounds.width() < minSize || bounds.height() < minSize) continue
+            val node = panel.root ?: continue
+            val didi = node.packageName?.toString() in parser.packageNames
+            node.recycle()
+            if (didi) return Target(panel.id, bounds)
         }
+        return null
     }
 
     private fun scan() {
@@ -78,7 +94,7 @@ internal class DidiVisualReader(
                         buffer.use {
                             val source = requireNotNull(Bitmap.wrapHardwareBuffer(it, result.colorSpace))
                             try {
-                                downsample(source, exclude)
+                                downsample(source, exclude, window.bounds)
                             } finally {
                                 source.recycle()
                             }
@@ -92,12 +108,24 @@ internal class DidiVisualReader(
             }
         }
         runCatching {
-            if (Build.VERSION.SDK_INT >= 34) service.takeScreenshotOfWindow(window, service.mainExecutor, callback)
+            if (Build.VERSION.SDK_INT >= 34) service.takeScreenshotOfWindow(window.id, service.mainExecutor, callback)
             else service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor, callback)
         }.onFailure { failed("permission") }
     }
 
-    private fun downsample(source: Bitmap, exclude: Rect?): Bitmap {
+    private fun downsample(source: Bitmap, exclude: Rect?, panel: Rect?): Bitmap {
+        // Android 14+ supplies just the requested window. Older devices need a local crop.
+        if (panel != null && Build.VERSION.SDK_INT < 34) {
+            val area = Rect(panel)
+            require(area.intersect(0, 0, source.width, source.height))
+            val cropped = Bitmap.createBitmap(source, area.left, area.top, area.width(), area.height())
+            try {
+                val mask = exclude?.let { Rect(it).apply { offset(-area.left, -area.top) } }
+                return downsample(cropped, mask, null)
+            } finally {
+                if (cropped !== source) cropped.recycle()
+            }
+        }
         val scale = minOf(1f, 1600f / maxOf(source.width, source.height))
         val scaled = Bitmap.createScaledBitmap(source, (source.width * scale).toInt(),
             (source.height * scale).toInt(), true)
@@ -115,7 +143,7 @@ internal class DidiVisualReader(
         }
     }
 
-    private fun recognize(window: Int, image: Bitmap) {
+    private fun recognize(window: Target, image: Bitmap) {
         if (window != activeWindow()) {
             image.recycle()
             discardFrame(2500)
@@ -145,7 +173,8 @@ internal class DidiVisualReader(
             }
         }.onFailure {
             image.recycle()
-            failed("initialization")
+            releaseDetector()
+            failed("initialization ${it.javaClass.simpleName}")
         }
     }
 

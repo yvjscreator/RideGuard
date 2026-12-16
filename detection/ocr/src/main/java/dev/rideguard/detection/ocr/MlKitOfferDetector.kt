@@ -15,8 +15,14 @@ class MlKitOfferDetector(
     private val parsers: List<OfferParser>,
 ) : Closeable {
     companion object {
+        // The accessibility process outlives each short-lived recognizer.
+        private var initialized = false
+
+        @Synchronized
         fun initialize(context: Context) {
+            if (initialized) return
             MlKit.initialize(context.applicationContext)
+            initialized = true
         }
     }
 
