@@ -42,6 +42,10 @@ import dev.rideguard.core.model.RawOffer
 import dev.rideguard.core.model.RidePlatform
 import dev.rideguard.overlay.OfferCard
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -74,6 +78,7 @@ import dev.rideguard.core.settings.RideGuardSettings
 import dev.rideguard.core.settings.RideGuardSettingsStore
 import dev.rideguard.core.settings.RateUnitStyle
 import dev.rideguard.core.settings.CardSize
+import dev.rideguard.core.settings.ThemeMode
 import dev.rideguard.detection.accessibility.DetectorSettingsBroadcast
 import java.text.NumberFormat
 import java.time.DayOfWeek
@@ -91,9 +96,26 @@ class MainActivity : ComponentActivity() {
         settingsStore = RideGuardSettingsStore(this)
         currentSettings = settingsStore.load()
         setContent {
-            RideGuardTheme {
+            var theme by rememberSaveable { mutableStateOf(currentSettings.themeMode) }
+            val light = theme.isLight(isSystemInDarkTheme())
+            RideGuardTheme(light) {
+                val background = MaterialTheme.colorScheme.background.toArgb()
+                SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = light
+                        isAppearanceLightNavigationBars = light
+                    }
+                    @Suppress("DEPRECATION")
+                    if (android.os.Build.VERSION.SDK_INT < 35) {
+                        window.statusBarColor = background
+                        window.navigationBarColor = background
+                    }
+                }
                 SettingsScreen(
                     initial = currentSettings,
+                    theme = theme,
+                    onTheme = { theme = it },
+                    light = light,
                     accessibilityEnabled = accessibilityEnabled,
                     onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                     onOpenAppInfo = {
@@ -126,6 +148,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SettingsScreen(
     initial: RideGuardSettings,
+    theme: ThemeMode,
+    onTheme: (ThemeMode) -> Unit,
+    light: Boolean,
     accessibilityEnabled: Boolean,
     onOpenAccessibility: () -> Unit,
     onOpenAppInfo: () -> Unit,
@@ -183,7 +208,7 @@ private fun SettingsScreen(
         busyKm != initial.busyDaysGoals.minimumArsPerKm.plain() ||
         usualHours != initial.usualWorkHours.plain() || schedule != initial.schedule ||
         avoidedZones != initial.avoidedZones || avoidedStreets != initial.avoidedStreets ||
-        cardSize != initial.cardSize || rateUnitStyle != initial.rateUnitStyle || alwaysOn != initial.alwaysOn ||
+        theme != initial.themeMode || cardSize != initial.cardSize || rateUnitStyle != initial.rateUnitStyle || alwaysOn != initial.alwaysOn ||
         didiOcr != initial.didiOcr || dropoff != initial.dropoffSeconds.toString() ||
         cash != initial.cashSeconds.toString()
 
@@ -225,6 +250,7 @@ private fun SettingsScreen(
             regularGoals = DriverGoals(regularHour, regularDistance),
             busyDaysGoals = DriverGoals(busyHour, busyDistance),
             usualWorkHours = hours, schedule = schedule, alwaysOn = alwaysOn,
+            themeMode = theme,
             avoidedZones = zones, avoidedStreets = streets, cardSize = cardSize, rateUnitStyle = rateUnitStyle,
             didiOcr = didiOcr, dropoffSeconds = dropoffSeconds, cashSeconds = cashSeconds,
         )
@@ -278,7 +304,22 @@ private fun SettingsScreen(
             ) {
             if (selectedTab == 0) {
             ServiceCard(accessibilityEnabled, activeNow, onOpenAccessibility, onOpenAppInfo, onOpenBackgroundSettings)
-            StyleCard(rateUnitStyle, cardSize, { rateUnitStyle = it }, { cardSize = it })
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Tema", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    CardOptions(ThemeMode.entries, theme, onTheme) {
+                        when (it) {
+                            ThemeMode.LIGHT -> "Claro"
+                            ThemeMode.DARK -> "Oscuro"
+                            ThemeMode.SYSTEM -> "Sistema"
+                        }
+                    }
+                    Text(if (theme == ThemeMode.SYSTEM) "Sigue el tema del teléfono."
+                        else "Se aplica a la configuración y a las tarjetas de viaje.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            StyleCard(rateUnitStyle, cardSize, light, { rateUnitStyle = it }, { cardSize = it })
             }
 
             if (selectedTab == 1) {
@@ -473,7 +514,7 @@ private fun SettingsScreen(
 
 @Composable
 private fun StyleCard(
-    style: RateUnitStyle, size: CardSize,
+    style: RateUnitStyle, size: CardSize, light: Boolean,
     onSelect: (RateUnitStyle) -> Unit, onSize: (CardSize) -> Unit,
 ) {
     var compare by rememberSaveable { mutableStateOf(false) }
@@ -498,9 +539,9 @@ private fun StyleCard(
             Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 examples.take(if (compare) 2 else 1).forEach { example ->
-                    key(example.offer.platform, style, size) {
+                    key(example.offer.platform, style, size, light) {
                         AndroidView(factory = { context ->
-                            OfferCard(context, size).create(example, style, hasZoneAction = true, preview = true)
+                            OfferCard(context, size, light).create(example, style, hasZoneAction = true, preview = true)
                         })
                     }
                 }

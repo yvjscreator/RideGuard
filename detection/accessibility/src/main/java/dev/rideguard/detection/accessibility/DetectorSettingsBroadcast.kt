@@ -9,6 +9,7 @@ import dev.rideguard.core.model.WorkDaySchedule
 import dev.rideguard.core.settings.RideGuardSettings
 import dev.rideguard.core.settings.RateUnitStyle
 import dev.rideguard.core.settings.CardSize
+import dev.rideguard.core.settings.ThemeMode
 import java.time.DayOfWeek
 
 /** Sends the saved settings to the detector process without relying on cross-process preferences caching. */
@@ -28,6 +29,7 @@ object DetectorSettingsBroadcast {
             .putExtra(DIDI_OCR, settings.didiOcr)
             .putExtra(DROPOFF_SECONDS, settings.dropoffSeconds)
             .putExtra(CASH_SECONDS, settings.cashSeconds)
+            .putExtra(THEME_MODE, settings.themeMode.name)
             .putExtra(CARD_SIZE, settings.cardSize.name)
             .putExtra(RATE_UNIT_STYLE, settings.rateUnitStyle.name)
             .putExtra(ENABLED_DAYS, days.map { it.enabled }.toBooleanArray())
@@ -64,6 +66,7 @@ object DetectorSettingsBroadcast {
                 didiOcr = intent.getBooleanExtra(DIDI_OCR, false),
                 dropoffSeconds = intent.getIntExtra(DROPOFF_SECONDS, 0),
                 cashSeconds = intent.getIntExtra(CASH_SECONDS, 0),
+                themeMode = ThemeMode.fromStored(intent.getStringExtra(THEME_MODE)),
                 cardSize = CardSize.fromStored(intent.getStringExtra(CARD_SIZE)),
                 rateUnitStyle = RateUnitStyle.fromStored(intent.getStringExtra(RATE_UNIT_STYLE)),
                 schedule = WeeklySchedule(DayOfWeek.values().mapIndexed { index, day ->
@@ -86,6 +89,7 @@ object DetectorSettingsBroadcast {
     private const val DIDI_OCR = "didi_ocr"
     private const val DROPOFF_SECONDS = "dropoff_seconds"
     private const val CASH_SECONDS = "cash_seconds"
+    private const val THEME_MODE = "theme_mode"
     private const val CARD_SIZE = "card_size"
     private const val RATE_UNIT_STYLE = "rate_unit_style"
     private const val ENABLED_DAYS = "enabled_days"

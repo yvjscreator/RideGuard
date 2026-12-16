@@ -11,6 +11,16 @@ import java.time.LocalDateTime
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class ThemeMode {
+    LIGHT, DARK, SYSTEM;
+
+    fun isLight(systemDark: Boolean) = this == LIGHT || (this == SYSTEM && !systemDark)
+
+    companion object {
+        fun fromStored(value: String?) = entries.firstOrNull { it.name == value } ?: DARK
+    }
+}
+
 enum class CardSize {
     STANDARD, LARGE, WIDE;
 
@@ -35,6 +45,7 @@ data class RideGuardSettings(
     val schedule: WeeklySchedule = WeeklySchedule(),
     val avoidedZones: List<String> = emptyList(),
     val avoidedStreets: List<AvoidedStreet> = emptyList(),
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val cardSize: CardSize = CardSize.STANDARD,
     val rateUnitStyle: RateUnitStyle = RateUnitStyle.ICONS,
     val alwaysOn: Boolean = false,
@@ -73,6 +84,7 @@ class RideGuardSettingsStore(context: Context) {
             didiOcr = preferences.getBoolean(DIDI_OCR, false),
             dropoffSeconds = preferences.getInt(DROPOFF_SECONDS, 0),
             cashSeconds = preferences.getInt(CASH_SECONDS, 0),
+            themeMode = ThemeMode.fromStored(preferences.getString(THEME_MODE, null)),
             cardSize = CardSize.fromStored(preferences.getString(CARD_SIZE, null)),
             rateUnitStyle = RateUnitStyle.fromStored(preferences.getString(RATE_UNIT_STYLE, null)),
             schedule = WeeklySchedule(
@@ -103,6 +115,7 @@ class RideGuardSettingsStore(context: Context) {
             .putBoolean(DIDI_OCR, settings.didiOcr)
             .putInt(DROPOFF_SECONDS, settings.dropoffSeconds)
             .putInt(CASH_SECONDS, settings.cashSeconds)
+            .putString(THEME_MODE, settings.themeMode.name)
             .putString(CARD_SIZE, settings.cardSize.name)
             .putString(RATE_UNIT_STYLE, settings.rateUnitStyle.name)
             .putString(AVOIDED_ZONES, JSONArray(settings.avoidedZones).toString())
@@ -142,6 +155,7 @@ class RideGuardSettingsStore(context: Context) {
         const val DIDI_OCR = "didi_ocr"
         const val DROPOFF_SECONDS = "dropoff_seconds"
         const val CASH_SECONDS = "cash_seconds"
+        const val THEME_MODE = "theme_mode"
         const val CARD_SIZE = "card_size"
         const val RATE_UNIT_STYLE = "rate_unit_style"
         const val AVOIDED_ZONES = "avoided_zones"

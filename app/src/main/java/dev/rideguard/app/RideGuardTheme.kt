@@ -2,6 +2,7 @@ package dev.rideguard.app
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
@@ -36,7 +37,38 @@ private val RideGuardColors = darkColorScheme(
     onError = Color(0xFF690005),
 )
 
+private val DayColors = lightColorScheme(
+    primary = Color(0xFF00646E),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFC0F3F2),
+    onPrimaryContainer = Color(0xFF00363E),
+    secondary = Color(0xFF1C5487),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD9EAFF),
+    onSecondaryContainer = Color(0xFF092B53),
+    tertiary = Color(0xFF00614F),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFB8F6EA),
+    onTertiaryContainer = Color(0xFF003830),
+    background = Color(0xFFEAF2F8),
+    onBackground = Color(0xFF102640),
+    surface = Color.White,
+    onSurface = Color(0xFF102640),
+    surfaceVariant = Color(0xFFDFEAF2),
+    onSurfaceVariant = Color(0xFF374F63),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7FAFD),
+    surfaceContainer = Color(0xFFF2F7FB),
+    surfaceContainerHigh = Color(0xFFF7FAFD),
+    surfaceContainerHighest = Color.White,
+    surfaceTint = Color(0xFF00646E),
+    outline = Color(0xFF586F82),
+    outlineVariant = Color(0xFFAFBFCC),
+    error = Color(0xFFAF2532),
+    onError = Color.White,
+)
+
 @Composable
-fun RideGuardTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = RideGuardColors, content = content)
+fun RideGuardTheme(light: Boolean, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (light) DayColors else RideGuardColors, content = content)
 }

@@ -26,7 +26,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Shared by the live overlay and the settings preview. */
-class OfferCard(private val context: Context, size: CardSize = CardSize.STANDARD) {
+class OfferCard(private val context: Context, size: CardSize = CardSize.STANDARD, light: Boolean = false) {
+    private val palette = OfferColors.forTheme(light)
     private val titleSp = when (size) {
         CardSize.STANDARD -> 25
         CardSize.LARGE -> 31
@@ -43,14 +44,14 @@ class OfferCard(private val context: Context, size: CardSize = CardSize.STANDARD
         hasZoneAction: Boolean = false,
         preview: Boolean = false,
     ): LinearLayout {
-        val hourlyColor = if (TargetFailure.HOURLY_RATE in evaluation.unmetTargets) METRIC_BAD else METRIC_GOOD
-        val perKmColor = if (TargetFailure.PER_KM in evaluation.unmetTargets) METRIC_BAD else METRIC_GOOD
+        val hourlyColor = if (TargetFailure.HOURLY_RATE in evaluation.unmetTargets) palette.bad else palette.good
+        val perKmColor = if (TargetFailure.PER_KM in evaluation.unmetTargets) palette.bad else palette.good
 
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
-            val tabs = OfferTabs(context, destinationAlert != null)
+            val tabs = OfferTabs(context, destinationAlert != null, palette)
             addView(tabs.column(evaluation.offer.platform, hasZoneAction, preview),
                 LinearLayout.LayoutParams(tabs.size + tabs.overlap, LinearLayout.LayoutParams.WRAP_CONTENT)
                     .apply { rightMargin = -tabs.overlap })
@@ -61,11 +62,11 @@ class OfferCard(private val context: Context, size: CardSize = CardSize.STANDARD
             setPadding(horizontal, scaled(8), horizontal, scaled(8))
             if (wide) minimumWidth = dp(234)
             background = GradientDrawable().apply {
-                setColor(CARD_BACKGROUND)
+                setColor(palette.background)
                 cornerRadius = dp(RADIUS_DP).toFloat()
                 setStroke(
                     borderWidth(context, destinationAlert != null),
-                    if (destinationAlert == null) CARD_BORDER else WARNING_YELLOW,
+                    if (destinationAlert == null) palette.border else palette.warning,
                 )
             }
 
@@ -133,7 +134,7 @@ class OfferCard(private val context: Context, size: CardSize = CardSize.STANDARD
                 SpannableStringBuilder(value).append(" ").append(unit).apply {
                     val unitStart = length - unit.length
                     setSpan(
-                        ForegroundColorSpan(LABEL_TEXT), unitStart, length,
+                        ForegroundColorSpan(palette.label), unitStart, length,
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
                     )
                     setSpan(
@@ -152,13 +153,13 @@ class OfferCard(private val context: Context, size: CardSize = CardSize.STANDARD
             if (rateUnitStyle == RateUnitStyle.ICONS) {
                 addView(ImageView(context).apply {
                     setImageResource(if (unit == "/h") R.drawable.ic_offer_clock else R.drawable.ic_rate_road)
-                    setColorFilter(LABEL_TEXT)
+                    setColorFilter(palette.label)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LinearLayout.LayoutParams(scaled(16), scaled(16)).apply { marginStart = dp(4) })
             }
             if (destinationAlert != null) {
                 addView(ImageView(context).apply {
-                    setImageResource(R.drawable.ic_destination_warning)
+                    setImageResource(palette.warningIcon)
                     contentDescription = when (destinationAlert.kind) {
                         DestinationAlert.Kind.ZONE -> "Zona a evitar: ${destinationAlert.matchedName}"
                         DestinationAlert.Kind.STREET -> "Calle a evitar: ${destinationAlert.matchedName}"
@@ -182,10 +183,11 @@ class OfferCard(private val context: Context, size: CardSize = CardSize.STANDARD
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
         addView(ImageView(context).apply {
-            setImageResource(icon)
+            setImageResource(if (icon == R.drawable.ic_offer_finish) palette.finishIcon else icon)
+            if (icon == R.drawable.ic_offer_clock) setColorFilter(palette.stats)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(scaled(16), scaled(16)).apply { marginEnd = dp(6) })
-        addView(metricText(value, detailSp, Typeface.NORMAL, STATS_TEXT, trailing).apply {
+        addView(metricText(value, detailSp, Typeface.NORMAL, palette.stats, trailing).apply {
             gravity = Gravity.START
             contentDescription = "$description: $value"
         })
@@ -223,13 +225,5 @@ class OfferCard(private val context: Context, size: CardSize = CardSize.STANDARD
         const val RADIUS_DP = 18
         fun borderWidth(context: Context, warning: Boolean) =
             ((if (warning) 4 else 2) * context.resources.displayMetrics.density).roundToInt()
-
-        val WARNING_YELLOW = 0xFFFFD54F.toInt()
-        val CARD_BACKGROUND = 0xFF20242A.toInt()
-        val CARD_BORDER = 0xFF59636E.toInt()
-        val LABEL_TEXT = 0xFFB7C0C8.toInt()
-        val STATS_TEXT = 0xFFE1E6EA.toInt()
-        val METRIC_GOOD = 0xFF66D17A.toInt()
-        val METRIC_BAD = 0xFFFF6B6B.toInt()
     }
 }

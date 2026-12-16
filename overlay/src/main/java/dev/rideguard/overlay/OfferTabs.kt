@@ -14,7 +14,7 @@ import android.widget.Space
 import android.widget.TextView
 import dev.rideguard.core.model.RidePlatform
 
-internal class OfferTabs(private val context: Context, private val warning: Boolean) {
+internal class OfferTabs(private val context: Context, private val warning: Boolean, private val palette: OfferColors) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     val size = dp(48)
     val gap = dp(3)
@@ -24,8 +24,8 @@ internal class OfferTabs(private val context: Context, private val warning: Bool
     private fun surface() = GradientDrawable().apply {
         val r = dp(14).toFloat()
         cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
-        setColor(0xFF292F38.toInt())
-        setStroke(OfferCard.borderWidth(context, warning), if (warning) OfferCard.WARNING_YELLOW else OfferCard.CARD_BORDER)
+        setColor(palette.tab)
+        setStroke(OfferCard.borderWidth(context, warning), if (warning) palette.warning else palette.border)
     }
 
     // Only the left border takes space inside the slot. Shift the artwork
@@ -56,8 +56,8 @@ internal class OfferTabs(private val context: Context, private val warning: Bool
             text = name
             gravity = Gravity.CENTER
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(OfferCard.STATS_TEXT)
-            setSingleLine()
+            setTextColor(palette.stats)
+            maxLines = 1
             setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         }
         view.contentDescription = "Solicitud de $name"
@@ -66,7 +66,7 @@ internal class OfferTabs(private val context: Context, private val warning: Bool
 
     fun action() = ImageButton(context).apply {
         background = null
-        setImageResource(R.drawable.ic_restrict_zone)
+        setImageResource(palette.pinIcon)
         scaleType = ImageView.ScaleType.FIT_CENTER
         // The red badge already shifts the pin slightly to the right.
         centerArtwork(dp(8), centerOffset / 2)

@@ -21,7 +21,7 @@ class OfferOverlayController(
     private val windowManager: WindowManager = service.getSystemService(WindowManager::class.java),
 ) {
     private val handler = Handler(Looper.getMainLooper())
-    private class Entry(val panel: View, val zone: String?) {
+    private class Entry(val panel: View, val zone: String?, val colors: OfferColors) {
         var button: ImageButton? = null
     }
 
@@ -37,9 +37,9 @@ class OfferOverlayController(
     }
 
     fun show(evaluation: OfferEvaluation, destinationAlert: DestinationAlert?, quickAddZone: String?,
-        rateUnitStyle: RateUnitStyle, size: CardSize, onQuickAdd: (String) -> Unit) {
+        rateUnitStyle: RateUnitStyle, size: CardSize, light: Boolean = false, onQuickAdd: (String) -> Unit) {
         val platform = evaluation.offer.platform
-        val panel = OfferCard(service, size).create(evaluation, rateUnitStyle, destinationAlert, quickAddZone != null)
+        val panel = OfferCard(service, size, light).create(evaluation, rateUnitStyle, destinationAlert, quickAddZone != null)
         val maxPanelWidth = service.resources.displayMetrics.widthPixels - dp(32)
         panel.measure(
             View.MeasureSpec.makeMeasureSpec(maxPanelWidth, View.MeasureSpec.AT_MOST),
@@ -59,12 +59,12 @@ class OfferOverlayController(
             y = dp(90)
         }
 
-        val entry = Entry(panel, quickAddZone)
+        val entry = Entry(panel, quickAddZone, OfferColors.forTheme(light))
         windowManager.addView(panel, params)
         cards.put(platform, entry)?.let(::remove)
         arrange(platform)
         if (quickAddZone != null) {
-            val tabs = OfferTabs(service, destinationAlert != null)
+            val tabs = OfferTabs(service, destinationAlert != null, entry.colors)
             val button = tabs.action().apply {
                 contentDescription = "Restringir zona de destino, $quickAddZone"
                 tooltipText = contentDescription
@@ -142,13 +142,16 @@ class OfferOverlayController(
     }
 
     fun resolveQuickAdd(zone: String, saved: Boolean) {
-        val buttons = cards.values.filter { it.zone == zone }.mapNotNull { it.button }
+        val buttons = cards.values.filter { it.zone == zone && it.button != null }
         if (buttons.isEmpty()) return
         Toast.makeText(service, if (saved) "Zona restringida · $zone" else
             "No se pudo restringir $zone. Volvé a intentarlo.", Toast.LENGTH_SHORT).show()
-        for (button in buttons) with(button) {
+        for (entry in buttons) entry.button?.apply {
             alpha = 1f
-            if (saved) setImageResource(R.drawable.ic_zone_saved)
+            if (saved) {
+                setImageResource(R.drawable.ic_zone_saved)
+                setColorFilter(entry.colors.good)
+            }
             contentDescription = if (saved) "Zona restringida, $zone" else "Volver a restringir $zone"
             tooltipText = contentDescription
             isEnabled = !saved

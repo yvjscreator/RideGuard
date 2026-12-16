@@ -9,6 +9,19 @@ import org.junit.Test
 
 class RideGuardSettingsTest {
     @Test
+    fun themePreservesOldSettingsAndOnlyFollowsSystemWhenRequested() {
+        assertEquals(ThemeMode.DARK, RideGuardSettings().themeMode)
+        assertEquals(ThemeMode.DARK, ThemeMode.fromStored(null))
+        assertEquals(ThemeMode.DARK, ThemeMode.fromStored("unknown"))
+        ThemeMode.entries.forEach { assertEquals(it, ThemeMode.fromStored(it.name)) }
+        for (dark in listOf(true, false)) {
+            assertEquals(!dark, ThemeMode.SYSTEM.isLight(dark))
+            assertEquals(true, ThemeMode.LIGHT.isLight(dark))
+            assertEquals(false, ThemeMode.DARK.isLight(dark))
+        }
+    }
+
+    @Test
     fun cardSizesRoundTripAndPreserveLegacyDefault() {
         assertEquals(CardSize.STANDARD, RideGuardSettings().cardSize)
         assertEquals(CardSize.STANDARD, CardSize.fromStored(null))

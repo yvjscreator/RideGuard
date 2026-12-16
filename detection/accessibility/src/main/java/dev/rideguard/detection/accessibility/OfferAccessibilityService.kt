@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Handler
@@ -218,7 +219,9 @@ class OfferAccessibilityService : AccessibilityService() {
         val quickZone = offer.destination?.takeIf { it.zoneConfirmed }?.zone
             ?.takeIf { !DestinationAlerts.isZoneAvoided(it, currentSettings.avoidedZones) }
         val result = runCatching {
-            overlay.show(evaluation, alert, quickZone, currentSettings.rateUnitStyle, currentSettings.cardSize) { zone ->
+            val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            val light = currentSettings.themeMode.isLight(night == Configuration.UI_MODE_NIGHT_YES)
+            overlay.show(evaluation, alert, quickZone, currentSettings.rateUnitStyle, currentSettings.cardSize, light) { zone ->
                 sendBroadcast(QuickAvoidZoneBroadcast.request(this, zone))
             }
         }
